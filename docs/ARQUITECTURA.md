@@ -122,6 +122,7 @@ Cada nodo es una EC2 en la subnet pública de la VPC, con IP privada fija y su p
 | `auth-outbox-worker` | misma imagen que Auth | — | 128 MB |
 | `server-roles-service` | `ghcr.io/discordia-g12/server-roles-service` | 8002 → 8080 (temporal, solo realtime) | 256 MB |
 | `server-roles-outbox-worker` | misma imagen que Server-Roles | — | 128 MB |
+| `server-roles-payments-consumer` | misma imagen que Server-Roles | — | 96 MB |
 
 ### Realtime — `10.0.1.20` (Elastic IP: `NODE_IP` de LiveKit y allowlist de Atlas)
 
@@ -355,6 +356,7 @@ que el cambio. Un worker aparte lo publica en RabbitMQ (al menos una vez; los co
 | Chat-Engine | `chat_engine_events` (durable) | `member.*` | ban / kick / salida → cierra el WebSocket; mute / unmute → habilita o bloquea el envío |
 | Chat-Engine | `chat_engine_events` (durable) | `server.updated` | Pide los miembros a Server-Roles y les manda `SERVER_UPDATED` por el inbox; el cliente vuelve a pedir sus servidores ([ADR 0013](../org-docs/docs/architecture/decisions/0013-cambios-de-servidor-en-vivo.md)) |
 | Notification | `notification_message_events` (durable, DLQ `notification_message_events.dlq`, prefetch 10) | `chat.message.created`, `channel.deleted`, `server.deleted` | Arma los candidatos (mención > DM > hilo > nivel `all`), guarda los avisos según las preferencias, los avisa en vivo por el inbox de Chat y manda push; borra avisos y preferencias de un canal o servidor borrado (ADR-07 de Notification) |
+| Server-Roles | `server_roles_payments_events` (durable, DLQ `server_roles_payments_events.dlq`, prefetch 10) | `server.boost_level_changed` (`payments.events`) | Guarda el nivel de boost del servidor (ignora eventos viejos), libera la invitación propia si baja del nivel 3 y avisa con `server.updated`. Con el nivel habilita ícono animado (1), banner (2) e invitación propia (3); Chat lo lee en `/internal/channels/{id}/access` para el límite de adjuntos (ADR-001 de Payments) |
 | Voice-Signaling | `voice_signaling_events` (durable) | `member.banned`, `member.kicked`, `member.left` | Saca al usuario de la llamada de ese servidor y lo bloquea para que no vuelva a entrar con un token viejo |
 | Voice-Signaling | `voice_signaling_events` (durable) | `user.suspended` (`user.events`) | Saca la cuenta de los canales de voz y termina su llamada privada (`unavailable`) |
 
@@ -718,7 +720,7 @@ flowchart LR
 |---|---|---|---|
 | Gateway | `gateway` | edge | `gateway` |
 | Auth-User-Service | `auth-service` | edge | `auth-service`, `auth-outbox-worker` |
-| Server-Roles-Core-Service | `server-roles-service` | edge | `server-roles-service`, `server-roles-outbox-worker` |
+| Server-Roles-Core-Service | `server-roles-service` | edge | `server-roles-service`, `server-roles-outbox-worker`, `server-roles-payments-consumer` |
 | Chat-Engine-Service | `chat-engine-service` | realtime | `chat-engine-service` |
 | Voice-Signaling-Session-Service | `voice-signaling-service` | realtime | `voice-signaling-service` |
 | Notification-Audit-Metrics-Service | `notification-service` | realtime | `notification-service` |
