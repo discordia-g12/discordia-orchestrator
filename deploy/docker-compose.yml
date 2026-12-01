@@ -259,6 +259,32 @@ services:
           memory: 128M
     networks: [edge]
 
+  # Aplica el nivel de boost de cada servidor: consume server.boost_level_changed de payments.events (ADR-001 de
+  # Payments, 2.10). Cola propia y durable, con DLQ. Misma imagen que Server-Roles
+  server-roles-payments-consumer:
+    profiles: ["edge"]
+    <<: *cross-node
+    image: ${REGISTRY:-discordia}/server-roles-service:${SERVER_ROLES_TAG:-local}
+    restart: unless-stopped
+    command: ["python", "-m", "app.workers.payments_events"]
+    environment: *server-roles-env
+    depends_on:
+      server-roles-service:
+        condition: service_healthy # ya corrió las migraciones (boost_level)
+    # Sin HTTP: toca /tmp/payments-events-heartbeat cada 10 s mientras está conectado a RabbitMQ
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(0 if time.time() - os.stat('/tmp/payments-events-heartbeat').st_mtime < 30 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.15"
+          memory: 96M
+    networks: [edge]
+
   # ======================================================================
   # NODO 2 — REALTIME: Chat, Voice, LiveKit, Notification, Redis
   # ======================================================================
@@ -282,6 +308,14 @@ services:
       - AUTH_SERVICE_URL=http://${EDGE_HOST:-host.docker.internal}:8001
       - RABBITMQ_URL=amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@${INFRA_HOST:-host.docker.internal}:5672/
       - RABBITMQ_EXCHANGE=server.events
+      # Secreto que exige POST /internal/inbox/events (lo mandan Voice y Notification, V9). Vacío: no se exige
+      - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:-}
+      # Adjuntos en S3 (prefijo privado attachments/, URLs firmadas) con el usuario IAM propio del servicio.
+      # Vacío: quedan en el disco del contenedor (solo para desarrollo: se pierden en cada deploy)
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - S3_BUCKET=${S3_BUCKET:-}
+      - AWS_ACCESS_KEY_ID=${CHAT_AWS_ACCESS_KEY_ID:-}
+      - AWS_SECRET_ACCESS_KEY=${CHAT_AWS_SECRET_ACCESS_KEY:-}
       - NODE_OPTIONS=--max-old-space-size=192
     depends_on:
       chat-redis:
@@ -365,6 +399,7 @@ services:
       # Llamadas privadas: call-access, id canónico y aviso por el inbox contra /internal/* de Chat (mismo
       # nodo, por nombre). Sin Chat, iniciar o aceptar una llamada responde 503; cortar sigue andando (ADR-04)
       - CHAT_SERVICE_URL=http://chat-engine-service:3000
+      - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:-}
       # Eventos member.banned / kicked / left (nodo infra): saca al usuario de la llamada
       - RABBITMQ_URL=amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@${INFRA_HOST:-host.docker.internal}:5672/
       - RABBITMQ_EXCHANGE=server.events
@@ -458,11 +493,18 @@ services:
       # Chat (mismo nodo, por nombre) y de Server-Roles (nodo edge, por IP). Si alguno no responde, el dato
       # sale en null con partial: true (ADR-05 de Notification).
       - CHAT_ENGINE_URL=http://chat-engine-service:3000
+      # Avisos en vivo por el inbox de Chat (/internal/inbox/events, mismo secreto que Chat)
+      - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:-}
       - CORE_SERVICE_URL=http://${EDGE_HOST:-host.docker.internal}:8002
       # Eventos de moderación para auditoría (nodo infra) y permisos contra Core (nodo edge)
       - RABBITMQ_URL=amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@${INFRA_HOST:-host.docker.internal}:5672/
       - RABBITMQ_EXCHANGE=server.events
       - SERVER_ROLES_URL=http://${EDGE_HOST:-host.docker.internal}:8002
+      # Push (ADR-08 de Notification). Sin las tres VAPID, el push web queda apagado; Expo anda sin token.
+      - EXPO_ACCESS_TOKEN=${EXPO_ACCESS_TOKEN:-}
+      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
+      - VAPID_SUBJECT=${VAPID_SUBJECT:-}
     depends_on:
       local-postgres:
         condition: service_healthy
@@ -604,6 +646,8 @@ services:
     environment:
       # Driver explícito: SQLAlchemy 2.1 cambió el default de postgresql:// a psycopg 3 (la imagen trae psycopg2)
       - DATABASE_URL=postgresql+psycopg2://${DB_USER:-postgres}:${DB_PASSWORD:-dev-postgres}@${DB_HOST:-host.docker.internal}:5432/payments_db
+      # Membresía antes de boostear (Server-Roles internal, nodo edge; regla infra → edge:8002 en Terraform)
+      - SERVER_ROLES_URL=http://${EDGE_HOST:-host.docker.internal}:8002
     depends_on:
       local-postgres:
         condition: service_healthy
@@ -619,6 +663,35 @@ services:
         limits:
           cpus: "0.25"
           memory: 192M
+    networks: [infra]
+
+  # Publica el outbox de Payments en el exchange payments.events (ADR-001 de Payments, 2.8). Misma imagen que la
+  # API, como auth-outbox-worker y server-roles-outbox-worker. RabbitMQ está en el mismo nodo y red: por nombre.
+  payments-outbox-worker:
+    profiles: ["infra"]
+    image: ${REGISTRY:-discordia}/payments-service:${PAYMENTS_TAG:-local}
+    restart: unless-stopped
+    command: ["python", "-m", "app.workers.outbox_publisher"]
+    environment:
+      - DATABASE_URL=postgresql+psycopg2://${DB_USER:-postgres}:${DB_PASSWORD:-dev-postgres}@${DB_HOST:-host.docker.internal}:5432/payments_db
+      - RABBITMQ_URL=amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+    depends_on:
+      payments-service:
+        condition: service_healthy # ya corrió las migraciones (crea outbox_events)
+      rabbitmq:
+        condition: service_healthy
+    # Sin HTTP: el worker toca /tmp/outbox-heartbeat en cada vuelta sana (incluye estar conectado a RabbitMQ)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(0 if time.time() - os.stat('/tmp/outbox-heartbeat').st_mtime < 30 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.15"
+          memory: 96M
     networks: [infra]
 
   # ======================================================================

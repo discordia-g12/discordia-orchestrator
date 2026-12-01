@@ -56,6 +56,32 @@ llamada responde 503 y cortarla sigue andando. Va a `main` antes que los servici
 variable cae al mismo default (`http://chat-engine-service:3000`), pero así queda explícito
 ([ADR 0015](../org-docs/docs/architecture/decisions/0015-llamadas-privadas.md)).
 
+**Inbox interno (V9):** `POST /internal/inbox/events` de Chat exige el header `X-Internal-Token` igual a
+`INTERNAL_API_TOKEN`; lo mandan Voice (avisos de llamadas) y Notification (avisos en vivo). Los tres están en
+realtime y leen la misma variable del `nodes.env`. Si la variable está vacía, Chat no la exige: es el modo de
+transición. Orden en producción:
+
+1. Mergear a `main` el compose con `INTERNAL_API_TOKEN` (pasa vacío: nada cambia).
+2. Desplegar Chat y Voice con soporte para el token (y Notification, cuando lo use).
+3. Agregar `INTERNAL_API_TOKEN=<openssl rand -hex 32>` al `nodes.env` de realtime y recrear los tres
+   contenedores (`deploy-config`, o `docker compose ... up -d --no-build chat-engine-service
+   voice-signaling-service notification-service`). Verificar que una llamada privada sigue sonando.
+
+Si se carga antes del paso 2, Voice recibe `401` y las llamadas privadas no avisan.
+
+**Push (ADR-08 de Notification):** Notification manda push a mobile por la API de Expo y a la web por Web
+Push (VAPID). Variables de realtime: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (un par por entorno, con
+`npx web-push generate-vapid-keys`), `VAPID_SUBJECT=mailto:<contacto>` y, solo si el proyecto de Expo tiene push
+seguro, `EXPO_ACCESS_TOKEN`. Sin las tres VAPID el push web queda apagado (`/push/vapid-public-key` da `null`) y
+el resto anda igual. Sale a `exp.host` y a los servicios de push del navegador por HTTPS: el Security Group ya
+deja todo el egress, no hay regla nueva. Cambiar el par VAPID invalida las suscripciones web: cada usuario
+tiene que volver a activar el push.
+
+Notification también llama a Server-Roles (`EDGE_HOST:8002`) para `@everyone`, menciones de rol y el nivel
+`all` (`/internal/servers/{id}/member-ids` y `/internal/servers/{id}/roles/{role}/member-ids`). Usa el
+`SERVER_ROLES_URL` que ya tenía: va a `main` después de Server-Roles con el endpoint de roles; antes, una
+mención de rol no avisa a nadie (404) pero no falla.
+
 **Cada nodo tiene su propia red de Docker.** Los contenedores de un nodo se ven por nombre entre ellos,
 pero no ven los de otro nodo: lo que cruza de un nodo a otro va a la IP del host y al puerto publicado,
 igual que entre máquinas distintas.
@@ -86,9 +112,9 @@ redes de confianza: es la API sin TLS.
 **Probar que un nodo no tumba a los otros** (nombres de servicio: ver la tabla):
 
 ```bash
-docker compose -f deploy/docker-compose.yml stop rabbitmq payments-service   # "apagar" infra
+docker compose -f deploy/docker-compose.yml stop rabbitmq payments-service payments-outbox-worker   # "apagar" infra
 # el chat y la voz siguen andando; /readyz del chat (localhost:3000/readyz) muestra rabbitmq: disconnected
-docker compose -f deploy/docker-compose.yml start rabbitmq payments-service
+docker compose -f deploy/docker-compose.yml start rabbitmq payments-service payments-outbox-worker
 ```
 
 Para verificar el aislamiento entre redes: desde un contenedor de edge, un nombre de otro nodo no resuelve

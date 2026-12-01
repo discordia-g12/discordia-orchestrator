@@ -11,7 +11,7 @@ Al cerrar un ítem, borrarlo de acá (y mencionarlo en el PR).
 |-----------|-------|---------|
 | **Alta** | R2 | Una dependencia sin fijar ya tiró un servicio |
 | **Media** | C1, V2, D1, D2, I1, M1, M6, V9 | Permisos que no se actualizan en vivo, usuario maestro compartido, TLS sin validar, estado de Terraform en una sola máquina, puertos internos sin autenticación, identidad partida por alias |
-| **Baja** | R1, P1, P2, V3, V4, V5, V6, V7, V8, C3, C4, C5, C6, I2, M2, M3, M4, M5, M7 | Payments todavía no tiene funcionalidad, mejoras de diseño, limpieza después del deploy, o solo hacen falta si el sistema crece |
+| **Baja** | R1, P1, P2, V3, V4, V5, V6, V7, V8, C3, C5, I2, M2, M4, M5, M7 | Payments todavía no tiene funcionalidad, mejoras de diseño, limpieza después del deploy, o solo hacen falta si el sistema crece |
 
 ---
 
@@ -33,17 +33,18 @@ Payments. Cada paso es un PR por repo, y el CI de cada uno ya construye la image
      `dist/` y las de producción). Su CI corre los tests **dentro de la imagen** (`docker compose run`), así
      que hay que pasarlo a `actions/setup-node` como Chat, o correr los tests sobre la etapa de build
      (`target: build`).
-   - Node 20 → 22, igual que el WebApp: `FROM node:22-alpine`, `.nvmrc` con `22` y
-     `node-version-file: .nvmrc` en el CI (Chat y Notification hoy tienen `"20"` fijo).
+   - Las imágenes ya están en `node:26-alpine`. Falta que el CI pruebe con la misma versión:
+     `.nvmrc` con `26` y `node-version-file: .nvmrc`. Notification ya lo tiene; Chat sigue con `"20"` fijo.
 3. **Payments.** Igual que Server-Roles. No tiene funcionalidad todavía, pero el cambio es chico y es el
    repo que ya se rompió por esto.
 4. **Imágenes de terceros.** Fijar `nginx:alpine` (WebApp) a una versión (`nginx:1.xx-alpine`) y
    `rabbitmq:3-management-alpine` a `3.13-management-alpine`. La rama 3.x de RabbitMQ ya no tiene soporte
    comunitario, pero pasar a 4.x es un cambio aparte (hay que habilitar los feature flags antes de
    actualizar). Verificar hasta cuándo tiene soporte Kong 3.4.
-5. **Fastify 4 en Voice y Notification.** No tiene soporte desde junio de 2025 (Chat ya está en Fastify 5).
-   Migrar a Fastify 5 (y `@fastify/websocket` 11 en Voice) es un cambio de versión mayor: hacerlo en un PR
-   aparte, después de fijar todo lo demás y con los tests como red.
+5. **Fastify 4 en Voice.** No tiene soporte desde junio de 2025 (Chat y Notification ya están en Fastify 5).
+   Migrar a Fastify 5 (y `@fastify/websocket` 11) es un cambio de versión mayor: hacerlo en un PR aparte, con
+   los tests como red. En Notification el único cambio de comportamiento fue de timing: `ready()` resuelve
+   unos ticks más tarde, y los tests que suponían que la primera ronda seguía en curso tuvieron que cambiar.
 6. **Dependabot** en cada repo (`.github/dependabot.yml`): ecosistemas `pip` o `npm`, `docker` y
    `github-actions`, semanal, con las actualizaciones *minor* y *patch* agrupadas en un solo PR. Así las
    versiones se actualizan con CI en vez de cambiar solas en el próximo build.
@@ -58,10 +59,8 @@ Verificación: el CI de cada repo en verde y levantar `deploy/docker-compose.yml
 | # | Qué falta | Detalle |
 |---|-----------|---------|
 | C1 | **Aplicar en vivo los cambios de rol** | `EventConsumer` solo se suscribe a `member.*` y solo maneja `banned`, `kicked`, `left`, `muted` y `unmuted`. Si a alguien le sacan un rol (`member.role_removed`) o un rol pierde `SEND_MESSAGES` (`role.permissions_updated`, `role.deleted`), la sesión abierta sigue con `canSend: true` hasta que reconecta. Para `member.role_*` alcanza con volver a llamar a `/internal/channels/{id}/access` para las sesiones de ese usuario en ese servidor y mandar `PERMISSIONS_UPDATED` con el `canSend` nuevo (y cerrar la sesión si ya no puede ver el canal). Para `role.*` el evento no trae `user_id` (hoy `handleEvent` lo descarta): o se rechequean todas las sesiones del servidor, o Server-Roles agrega la lista de usuarios afectados al payload. Lo mismo pasa con `channel.deleted`: las sesiones de un canal borrado quedan abiertas. |
-| C3 | Más de una instancia del chat | Hoy hay una sola. Si se agregan más hacen falta dos cosas: una cola por instancia (`RABBITMQ_QUEUE` distinto, idealmente `exclusive`/`auto-delete` con el nombre del contenedor) porque `chat_engine_events` es compartida y cada evento le llega a una sola instancia, y el pub/sub de Redis para repartir los mensajes, porque hoy el broadcast es solo a los sockets de la misma instancia (`SessionManager` en memoria; el cliente Redis ya está creado pero no se usa para eso). |
+| C3 | Más de una instancia del chat | Hoy hay una sola. Los mensajes ya se reparten entre instancias por Redis Pub/Sub (`PubSubService`: `channel:<id>`, `inbox:<id>` y la presencia), así que una segunda instancia entregaría bien lo que escribe cada uno. Falta una cola por instancia: `chat_engine_events` es compartida y cada evento (ban, mute, cambio de permisos) le llega a una sola, que solo cierra o actualiza sus propios sockets. Usar `RABBITMQ_QUEUE` distinto por instancia, idealmente `exclusive`/`auto-delete` con el nombre del contenedor. Los timers de fin de mute (`scheduleMuteExpiry`) también son de cada instancia. El outbox de hilos ya aguanta varias: dos relays pueden publicar el mismo aviso y Notification lo descarta por `event_id`. |
 | C5 | Fijados sin auditoría | Fijar y desfijar en un servidor (`PUT`/`DELETE /channels/:id/messages/:mid/pin`, ADR-05 de Chat) no deja rastro en el audit log, a diferencia del borrado por un moderador. Publicar `message.pinned` / `message.unpinned` como `message.deleted_by_moderator` y sumarlos a `AUDIT_ROUTING_KEYS`, al mapper y a las acciones de Notification-Audit-Metrics. |
-| C6 | Mobile no escucha `MESSAGE_DELETED` en canales | `MobileShell` abre el socket del canal sin `onMessageDeleted`: un mensaje que borra otro sigue visible (y en la lista de fijados) hasta recargar el canal. Los DMs sí lo reciben por el inbox. Sumar el handler y sacar el mensaje de los fijados con `syncPinnedMessage`. |
-| C4 | Límite del historial | `limit` viene de la query sin tope (`?limit=1000000` le pide todo el canal a Atlas M0) y `getMissedMessages` no tiene límite. Poner un máximo (ej. 100) y validar `before` / `last_message_id_seen` como ObjectId. |
 
 ## Mensajes directos (Auth, Chat, Server-Roles y clientes)
 
@@ -71,7 +70,6 @@ Contexto: [ADR 0011](../org-docs/docs/architecture/decisions/0011-mensajes-direc
 |---|-----------|---------|
 | M1 | **Rate limit de solicitudes de amistad** | `POST /users/me/friend-requests` solo tiene el límite general de Kong: se puede usar para mandar solicitudes en masa. Agregar un límite por usuario en Kong o en Auth. También `/internal` de Auth y de Server-Roles: no tienen autenticación, los protege solo el Security Group, y el 8001 y el 8002 exponen toda la API, que confía en `X-User-Id`. Ver P1. |
 | M2 | Solicitudes en tiempo real | Las solicitudes de amistad se piden cada 30 s y al volver a la app. Quien recibe una puede tardar hasta 30 s en verla, y lo mismo vale para un chat al que no se podía escribir: a quien desbloquean, el composer le vuelve con ese polling. Publicar el cambio por `inbox:<usuario>`, para lo que Auth tendría que avisarle a Chat. |
-| M3 | Push a mobile | Con la app cerrada no llega nada: el mensaje se ve al volver. Hace falta guardar tokens de dispositivo y un sender (Expo Push o APNs + FCM), probablemente en Notification. |
 | M4 | `202` vs `201` deja inferir un bloqueo | Una solicitud a quien te bloqueó responde `202` y no aparece en `outgoing`; a alguien que no bloqueó, por username, `201`. En la interfaz se ven igual, pero a nivel API se puede deducir. Para taparlo, Auth tendría que guardar una solicitud "fantasma" que solo vea quien la mandó. |
 | M5 | Adjuntos en el primer mensaje | `POST /channels/:id/attachments` exige un id `dm-…`, que no existe antes del primer mensaje, y los clientes no ofrecen adjuntar en un chat nuevo. `POST /conversations` ya acepta `attachments`: falta dónde subirlos antes de tener conversación (por ejemplo, un prefijo por usuario). |
 | M6 | Servidores en común y baneos con alias | Core guarda el `sub` crudo en `server_members`, `server_bans` y `servers.owner_id`, y nadie usa `/users/resolve-identity`. Con login federado, una misma persona puede tener membresías bajo dos ids: `GET /servers/mutual` da falsos negativos (nunca filtra de más) y un baneo bajo un id no alcanza al otro. Los clientes piden servidores en común con el id con el que se abrió el perfil, para que un alias no los pierda. Resolverlo en Kong o migrar Core al id canónico. |
@@ -92,9 +90,9 @@ y en el ADR-04 de Voice-Signaling-Session-Service.
 |---|-----------|---------|
 | V5 | Timer del timbre en memoria | El `setTimeout` de 30 s vive en la instancia que atendió el inicio. Si Voice se reinicia mientras suena (un deploy), nadie publica `CALL_ENDED` con `missed`: el TTL de 45 s de `call:<id>` libera el ocupado y el cliente da la llamada por perdida a los `expiresAt + 10 s`. Con más de una instancia de Voice pasa lo mismo. Para escalar, un barrido periódico de llamadas vencidas con el mismo compare-and-set (y mover también la presencia, ADR-02 de Voice). |
 | V6 | Un bloqueo no corta una llamada activa | `call-access` se consulta al iniciar y al aceptar. Si uno bloquea al otro durante la llamada, sigue hasta que alguien corte. Para cortarla, Auth tendría que avisar el bloqueo (hoy no publica eventos de relaciones, ver M2) y Voice terminarla con `unavailable`. |
-| V7 | Sin aviso con la app cerrada | La llamada suena solo si el inbox está conectado. Es el mismo push que falta para los DM (M3), con un requisito más: en mobile, una llamada entrante necesita notificación de alta prioridad (CallKit / ConnectionService) para sonar con el teléfono bloqueado. |
+| V7 | Sin aviso con la app cerrada | La llamada suena solo si el inbox está conectado. El push ya existe (ADR-08 de Notification, tokens de Expo y Web Push), pero Voice no lo usa: falta que una llamada entrante mande push y, en mobile, una notificación de alta prioridad (CallKit / ConnectionService) para sonar con el teléfono bloqueado. |
 | V8 | La llamada no queda en el chat | Ni "llamada perdida" ni la duración aparecen en la conversación: quien no estaba conectado no se entera de que lo llamaron. Voice podría pedirle a Chat que guarde un mensaje de sistema al terminar (otro endpoint interno), con cuidado de no contarlo como no leído de quien llamó. |
-| V9 | `POST /internal/inbox/events` de Chat protegido solo por red | Quien llegue al 3000 de realtime sin pasar por Kong puede publicar un `CALL_*` en el inbox de cualquiera (por Kong responde 404). Mismo caso que el resto de `/internal` (M1, P1): un secreto compartido entre servicios o mTLS lo cerraría para todos. |
+| V9 | `POST /internal/inbox/events` de Chat: secreto opcional | Exige `X-Internal-Token` (`INTERNAL_API_TOKEN`, compartido con Voice y Notification), pero solo si la variable está cargada: sin ella, quien llegue al 3000 de realtime sin pasar por Kong puede publicar un `CALL_*` o `NOTIFICATION_*` en el inbox de cualquiera. Falta cargarla en el `nodes.env` de realtime y después volverla obligatoria (que Chat no arranque sin ella). El resto de `/internal` (M1, P1) sigue protegido solo por red: el mismo helper (`requireInternalToken`) sirve para cerrarlo. |
 Un startup_failure en main no avisa a nadie, y el deploy de Voice estuvo frenado 6 días sin que se notara. Lo sumaría a docs/DEUDA-TECNICA.md: avisar cuando falla el CD de main (notificaciones de Actions o un check periódico que compare el SHA desplegado con el de main).
 
 ## Permisos entre servicios
@@ -116,14 +114,14 @@ Un startup_failure en main no avisa a nadie, y el deploy de Voice estuvo frenado
 | # | Qué falta | Detalle |
 |---|-----------|---------|
 | R1 | `--reload` en los Dockerfiles de Payments y Server-Roles | El `CMD` de los dos es `uvicorn ... --reload` (modo desarrollo: un proceso extra que vigila los archivos y reinicia el servicio si cambian). En Server-Roles el compose de `deploy/` lo pisa; en Payments no, así que corre así en producción. Payments todavía no tiene funcionalidad, por eso es prioridad baja, pero conviene sacarlo de los dos Dockerfiles antes de que tenga tráfico. |
-| R2 | **Fijar versiones de dependencias** | Auth tiene todo fijado con `==`. Server-Roles tiene todo con `>=` (incluido `sqlalchemy>=2.0`, el mismo caso que rompió Payments) e instala `pytest` y `httpx` en la imagen de producción. Payments no fija casi nada. En Node hay `package-lock.json`, pero los Dockerfiles usan `npm install`. Chat, Voice y Notification siguen en Node 20, que ya no tiene soporte, y Voice y Notification en Fastify 4, que tampoco. `nginx:alpine` y `rabbitmq:3-management-alpine` no fijan versión. Plan arriba. |
+| R2 | **Fijar versiones de dependencias** | Auth tiene todo fijado con `==`. Server-Roles tiene todo con `>=` (incluido `sqlalchemy>=2.0`, el mismo caso que rompió Payments) e instala `pytest` y `httpx` en la imagen de producción. Payments no fija casi nada. En Node hay `package-lock.json`, pero los Dockerfiles usan `npm install`. Las imágenes de Chat, Voice y Notification ya usan Node 26, pero el CI de Chat prueba con Node 20, y Voice sigue en Fastify 4, que ya no tiene soporte. `nginx:alpine` y `rabbitmq:3-management-alpine` no fijan versión. Plan arriba. |
 
 ## Infraestructura
 
 | # | Qué falta | Detalle |
 |---|-----------|---------|
 | I1 | Estado de Terraform en una sola máquina | `terraform.tfstate` es el registro de qué recursos de AWS y Cloudflare creó Terraform (IDs de la VPC, las EC2, el bucket, los Security Groups). Hoy está solo en la máquina de quien hizo el `apply` (está en `.gitignore`, bien, porque puede tener datos sensibles). Si se pierde, Terraform no sabe que esos recursos existen: el próximo `apply` intenta crearlos de nuevo y falla, o hay que importarlos uno por uno. Si otra persona aplica desde su máquina, parte de un estado vacío o viejo. `versions.tf` ya eligió HCP Terraform (bloque `cloud` comentado), falta activarlo: crear la organización `discordia-g12` y el workspace `discordia-prod` en app.terraform.io (plan Free), poner el workspace en *Execution mode: Local* (el `plan` y el `apply` siguen corriendo en tu máquina con tu perfil de AWS; HCP solo guarda el estado y lo bloquea mientras alguien aplica), descomentar el bloque, `terraform login`, `terraform init` (pregunta si migrar el estado local: sí), verificar que `terraform plan` no muestre cambios y recién ahí borrar el `terraform.tfstate` local. Actualizar el comentario de `versions.tf`, que todavía habla de tres cuentas. |
-| I2 | Tamaño del nodo realtime | Realtime es una `t3.micro` (1 GB) con Chat, Voice, LiveKit, Notification y dos Redis. Si LiveKit se queda sin memoria o CPU con varias llamadas, evaluar `t3.small` solo para ese nodo (`instance_type` es una sola variable para los tres: habría que separarla). Mirar el dashboard de cAdvisor antes de decidir. Lo mismo vale para infra: sus límites suman 1024 MB en 1 GB (RabbitMQ, Payments, Prometheus y Grafana), así que no hay lugar para Alertmanager (O2) ni para darle más memoria a Prometheus. |
+| I2 | Tamaño del nodo realtime | Realtime es una `t3.micro` (1 GB) con Chat, Voice, LiveKit, Notification y dos Redis. Si LiveKit se queda sin memoria o CPU con varias llamadas, evaluar `t3.small` solo para ese nodo (`instance_type` es una sola variable para los tres: habría que separarla). Mirar el dashboard de cAdvisor antes de decidir. Lo mismo vale para infra: sus límites suman ~1120 MB en 1 GB (RabbitMQ, Payments y su worker del outbox, Prometheus, Grafana, cAdvisor y Node Exporter). Un límite es un tope, no un consumo: el 2026-11-26 el nodo tenía 264 MB disponibles (`free -m`, con 271 MB de swap en uso) y los contenedores usaban ~306 MB en total (`docker stats`: Prometheus 77, Payments 70, Grafana 67, RabbitMQ 49, cAdvisor 30, Node Exporter 13), antes de sumar el worker del outbox de Payments (~50-70 MB). Mirar el consumo real con `sudo docker stats --no-stream` después de cada deploy; si se acerca al giga, el primer candidato a achicar es Prometheus. No hay lugar para Alertmanager (O2) ni para darle más memoria a Prometheus. |
 
 ## Observabilidad
 

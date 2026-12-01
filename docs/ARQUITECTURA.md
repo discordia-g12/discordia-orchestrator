@@ -122,6 +122,7 @@ Cada nodo es una EC2 en la subnet pública de la VPC, con IP privada fija y su p
 | `auth-outbox-worker` | misma imagen que Auth | — | 128 MB |
 | `server-roles-service` | `ghcr.io/discordia-g12/server-roles-service` | 8002 → 8080 (temporal, solo realtime) | 256 MB |
 | `server-roles-outbox-worker` | misma imagen que Server-Roles | — | 128 MB |
+| `server-roles-payments-consumer` | misma imagen que Server-Roles | — | 96 MB |
 
 ### Realtime — `10.0.1.20` (Elastic IP: `NODE_IP` de LiveKit y allowlist de Atlas)
 
@@ -141,6 +142,7 @@ Cada nodo es una EC2 en la subnet pública de la VPC, con IP privada fija y su p
 |---|---|---|---|
 | `rabbitmq` | `rabbitmq:3-management-alpine` | 5672, 127.0.0.1:15672 (panel) | 320 MB |
 | `payments-service` | `ghcr.io/discordia-g12/payments-service` | 8003 → 8000 | 192 MB |
+| `payments-outbox-worker` | misma imagen que Payments | — | 96 MB |
 | `prometheus` | `prom/prometheus:v2.53.0` | 127.0.0.1:9090 | 256 MB |
 | `grafana` | `grafana/grafana-oss:11.6.0` | 127.0.0.1:3030 | 128 MB |
 
@@ -296,8 +298,12 @@ Prometheus y Grafana **no se publican** (quedan en `127.0.0.1` del host; se acce
 | Chat | Server-Roles `/internal/servers/{id}/member-ids` | HTTP síncrono | `EDGE_HOST:8002` — al recibir `server.updated`, para avisar a los miembros por el inbox |
 | Voice | Server-Roles `/internal/channels/{id}/can-connect` | HTTP síncrono (timeout + 3 reintentos) | `EDGE_HOST:8002` — al unirse a voz |
 | Voice | Chat `/internal/conversations/{id}/call-access`, `/internal/users/{id}/canonical` | HTTP síncrono (timeout 2 s, 3 intentos) | mismo nodo (`chat-engine-service:3000`) — al iniciar, aceptar, rechazar o cortar una llamada privada; si no responde, iniciar y aceptar dan 503 |
-| Voice | Chat `/internal/inbox/events` | HTTP síncrono (timeout 2 s, sin reintento) | mismo nodo — avisa `CALL_RINGING` / `CALL_ACCEPTED` / `CALL_ENDED` por el inbox de los dos |
+| Voice | Chat `/internal/inbox/events` | HTTP síncrono (timeout 2 s, sin reintento), con `X-Internal-Token` | mismo nodo — avisa `CALL_RINGING` / `CALL_ACCEPTED` / `CALL_ENDED` por el inbox de los dos |
+| Notification | Chat `/internal/inbox/events` | HTTP síncrono (timeout 2 s, sin reintento), con `X-Internal-Token` | mismo nodo — `NOTIFICATION_CREATED` en lotes de 10; si falla, el aviso queda en la bandeja |
 | Notification | Chat `/internal/metrics/messages` | HTTP síncrono (timeout 2 s) | mismo nodo (`chat-engine-service:3000`) — métricas globales del backoffice; si no responde, ese dato sale en `null` |
+| Notification | Server-Roles `/internal/servers/{id}/member-ids` y `/internal/servers/{id}/roles/{role}/member-ids` | HTTP síncrono (timeout 2 s) | `EDGE_HOST:8002` — `@everyone`, menciones de rol y nivel `all`; solo si el mensaje los tiene o alguien pidió `all`. Si no responde, el evento va a la DLQ (un 404 no avisa a nadie) |
+| Notification | Server-Roles `POST /internal/channels/{id}/viewers` | HTTP síncrono (timeout 2 s) | `EDGE_HOST:8002` — en cada mensaje de servidor con candidatos, deja solo a quienes pueden ver el canal, así el preview de un canal privado no le llega a quien no lo ve. Si no responde, el evento va a la DLQ: nunca se avisa sin filtrar |
+| Notification | Expo Push API (`exp.host`) y servicios de Web Push | HTTPS saliente | internet — push después de guardar el aviso; si falla, la bandeja no cambia (ADR-08 de Notification) |
 | Notification | Server-Roles `/internal/metrics/servers` | HTTP síncrono (timeout 2 s) | `EDGE_HOST:8002` — métricas globales del backoffice; si no responde, ese dato sale en `null` |
 | Auth / Server-Roles (workers) | RabbitMQ | AMQP (publica) | `INFRA_HOST:5672` |
 | Chat | RabbitMQ | AMQP (consume `member.*`, `role.*`, `server.deleted`, `server.updated`, `channel.deleted`, `user.suspended`) | `INFRA_HOST:5672` |
@@ -341,12 +347,16 @@ que el cambio. Un worker aparte lo publica en RabbitMQ (al menos una vez; los co
 | Productor | Exchange (topic) | Eventos |
 |---|---|---|
 | Auth-User | `user.events` | `user.registered`, `user.profile.updated` |
+| Payments | `payments.events` | `payment.completed`, `payment.failed`, `payment.refunded`, `points.purchased`, `server.boosted`, `server.boost_removed`, `server.boost_level_changed` (ADR-001 de Payments). Los publica `payments-outbox-worker` |
+| Chat-Engine | `server.events` | `message.deleted_by_moderator`, `chat.message.created` (todo mensaje de DM, con `recipient_ids`, y de canal de servidor; las respuestas de hilo con sus participantes; ADR-07 de Chat, ADR 0017) |
 | Server-Roles | `server.events` | `server.updated` (nombre, descripción, ícono o banner), `server.deleted`, `channel.created/updated/deleted`, `channels.reordered`, `category.created/updated/deleted`, `categories.reordered`, `role.permissions_updated`, `role.deleted`, `member.role_assigned/removed`, `member.left`, `member.kicked`, `member.banned/unbanned`, `member.muted/unmuted` |
 
 | Consumidor | Cola | Binding | Qué hace |
 |---|---|---|---|
 | Chat-Engine | `chat_engine_events` (durable) | `member.*` | ban / kick / salida → cierra el WebSocket; mute / unmute → habilita o bloquea el envío |
 | Chat-Engine | `chat_engine_events` (durable) | `server.updated` | Pide los miembros a Server-Roles y les manda `SERVER_UPDATED` por el inbox; el cliente vuelve a pedir sus servidores ([ADR 0013](../org-docs/docs/architecture/decisions/0013-cambios-de-servidor-en-vivo.md)) |
+| Notification | `notification_message_events` (durable, DLQ `notification_message_events.dlq`, prefetch 10) | `chat.message.created`, `channel.deleted`, `server.deleted` | Arma los candidatos (mención > DM > hilo > nivel `all`), guarda los avisos según las preferencias, los avisa en vivo por el inbox de Chat y manda push; borra avisos y preferencias de un canal o servidor borrado (ADR-07 de Notification) |
+| Server-Roles | `server_roles_payments_events` (durable, DLQ `server_roles_payments_events.dlq`, prefetch 10) | `server.boost_level_changed` (`payments.events`) | Guarda el nivel de boost del servidor (ignora eventos viejos), libera la invitación propia si baja del nivel 3 y avisa con `server.updated`. Con el nivel habilita ícono animado (1), banner (2) e invitación propia (3); Chat lo lee en `/internal/channels/{id}/access` para el límite de adjuntos (ADR-001 de Payments) |
 | Voice-Signaling | `voice_signaling_events` (durable) | `member.banned`, `member.kicked`, `member.left` | Saca al usuario de la llamada de ese servidor y lo bloquea para que no vuelva a entrar con un token viejo |
 | Voice-Signaling | `voice_signaling_events` (durable) | `user.suspended` (`user.events`) | Saca la cuenta de los canales de voz y termina su llamada privada (`unavailable`) |
 
@@ -710,11 +720,11 @@ flowchart LR
 |---|---|---|---|
 | Gateway | `gateway` | edge | `gateway` |
 | Auth-User-Service | `auth-service` | edge | `auth-service`, `auth-outbox-worker` |
-| Server-Roles-Core-Service | `server-roles-service` | edge | `server-roles-service`, `server-roles-outbox-worker` |
+| Server-Roles-Core-Service | `server-roles-service` | edge | `server-roles-service`, `server-roles-outbox-worker`, `server-roles-payments-consumer` |
 | Chat-Engine-Service | `chat-engine-service` | realtime | `chat-engine-service` |
 | Voice-Signaling-Session-Service | `voice-signaling-service` | realtime | `voice-signaling-service` |
 | Notification-Audit-Metrics-Service | `notification-service` | realtime | `notification-service` |
-| Payments-Monetization-Service | `payments-service` | infra | `payments-service` |
+| Payments-Monetization-Service | `payments-service` | infra | `payments-service`, `payments-outbox-worker` |
 
 ### Deploy de un servicio
 
@@ -863,7 +873,10 @@ Archivos:
   - `COMPOSE_PROFILES`, `REGISTRY` y un `<SERVICIO>_TAG` por servicio (lo actualiza el CD);
   - `EDGE_HOST`, `REALTIME_HOST` e `INFRA_HOST`;
   - el RDS (`DB_HOST`, `DB_USER`, `DB_PASSWORD`; en realtime también `NOTIFICATION_DB_SSLMODE=no-verify`);
-  - los secretos del nodo.
+  - los secretos del nodo. En realtime, `INTERNAL_API_TOKEN`: lo comparten Chat, Voice y Notification para
+    `/internal/inbox/events`; vacío, Chat no lo exige (transición, ver `deploy/README.md`). También en realtime,
+    `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (push web; sin ellas queda apagado) y, opcional,
+    `EXPO_ACCESS_TOKEN` (ADR-08 de Notification).
 
   Generar los secretos con `openssl rand -hex 32` (no `-base64`: sus `/ + =` rompen las URLs).
 - Estado del CD: `/etc/discordia/config-sha` (última configuración aplicada), `/var/log/discordia-deploy.log`
@@ -965,6 +978,7 @@ curl -i localhost:8000/livez
 | RDS movido a la VPC de los nodos | Dejarlo en su VPC + peering | Sin peering ni rutas; la base queda en subnets sin salida a internet y solo la ven los tres nodos |
 | Cambios de configuración del servidor por el inbox de cada miembro (`server.updated` → Chat → `SERVER_UPDATED`) | Avisar por el WebSocket de canal; polling de la lista de servidores | El socket de canal no le llega a quien está en otro servidor, y la barra muestra todos. El evento lleva solo el id y el cliente vuelve a pedir (ADR 0013) |
 | Llamadas privadas: sala de LiveKit 1 a 1 en Voice, autorización delegada a Chat y aviso por el inbox | WebRTC P2P; Voice consultando a Auth (lo que sugería ADR 0011); avisar por `/ws/voice` o por RabbitMQ | La regla "¿puede contactarlo?" ya está en Chat, en el mismo nodo; el inbox ya está abierto en todos los dispositivos; al iniciar hay que saber que el aviso salió (ADR 0015) |
+| Notificaciones in-app: Chat publica `chat.message.created` con los participantes y Notification decide según las preferencias; el aviso en vivo va por el inbox de Chat | Todo en Chat; Chat leyendo las preferencias; WebSocket propio en Notification | Las preferencias y la bandeja son de Notification, Chat no las consulta al escribir y el inbox ya está abierto en todos los clientes. Outbox en el mensaje y `event_id` único: el aviso no se pierde ni se duplica (ADR 0017) |
 | S3 para avatares e íconos, subida a través del servicio | Cloudinary; presigned POST; rol IAM de la EC2 | Un solo proveedor (AWS, mismos créditos y budget); el servicio valida y normaliza la imagen; un usuario IAM por servicio lo deja desplegable en cualquier nodo (ADR-003) |
 | Cloudflare Pages | Vercel | Vercel desaconseja un proxy adelante; Pages convive con la nube naranja |
 | Cloudflare proxy en `api` | DNS directo / Vercel rewrites | Oculta la IP, TLS gratis, anti-DDoS. Vercel no soporta WebSockets hacia afuera |
