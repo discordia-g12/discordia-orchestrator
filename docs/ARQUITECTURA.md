@@ -670,6 +670,9 @@ primeros van a Prometheus; el de negocio no (sale de eventos que consume Notific
   El backoffice muestra la versión staff y un link a Grafana. Grafana **no se embebe ni se publica**: la
   autorización del backoffice la hace el backend (ADR-002 del Gateway) y Grafana tiene su propio login.
 - **Fallas de observabilidad**: Prometheus, Grafana y los exportadores son opcionales en el deploy (§11).
+- **Pruebas de carga**: k6 en `loadtest/` (API a través de Kong y entrega de mensajes por WebSocket). Los
+  resultados se cruzan con las métricas de Kong y cAdvisor de este mismo Prometheus; ver
+  [`PRUEBAS-DE-CARGA.md`](PRUEBAS-DE-CARGA.md).
 - Acceso a Grafana y Prometheus (no están publicados):
 
 ```bash
@@ -966,6 +969,9 @@ cp deploy/.env.example deploy/.env
 docker compose -f deploy/docker-compose.yml up -d --build
 curl -i localhost:8000/livez
 ```
+
+`GLOBAL_RATE_LIMIT_MINUTE` (default 300) es el rate limit global de Kong por IP. Solo se sube en local para las
+pruebas de carga de `loadtest/` ([`PRUEBAS-DE-CARGA.md`](PRUEBAS-DE-CARGA.md)); en producción no se define.
 
 ---
 

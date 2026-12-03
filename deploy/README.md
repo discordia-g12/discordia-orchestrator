@@ -109,6 +109,10 @@ pega a la IP de esta máquina (la misma de Metro). Hay que recrear el Gateway
 (`docker compose -f deploy/docker-compose.yml up -d gateway`) y tener el teléfono en la misma red. Solo en
 redes de confianza: es la API sin TLS.
 
+**Pruebas de carga:** el rate limit global de Kong es 300 pedidos/min por IP (`GLOBAL_RATE_LIMIT_MINUTE`,
+default 300) y k6 sale de una sola IP. Para correr [`loadtest/`](../loadtest/README.md) en local, poner
+`GLOBAL_RATE_LIMIT_MINUTE=100000` en `deploy/.env` y recrear el Gateway. En producción no se define y queda en 300.
+
 **Probar que un nodo no tumba a los otros** (nombres de servicio: ver la tabla):
 
 ```bash
