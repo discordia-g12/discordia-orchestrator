@@ -15,7 +15,8 @@ const PROFILE = env('PROFILE', 'smoke');
 const SERVER_NAME = env('SERVER_NAME', 'loadtest');
 const SEND_INTERVAL_MS = Number(env('SEND_INTERVAL_S', '5')) * 1000;
 const EMAIL = env('LOADTEST_EMAIL', 'loadtest+{n}@discordia.test'); // {n} = 000, 001, ...
-const MARK = 'lt|'; // prefijo de los mensajes de k6: así se reconocen al recibirlos
+const MARK = 'lt|';
+const DEBUG = __ENV.DEBUG === '1'; // loguea cada mensaje mandado y recibido por WebSocket // prefijo de los mensajes de k6: así se reconocen al recibirlos
 
 // Perfiles: chat = VUs con un WebSocket abierto cada uno; api = pedidos REST por segundo
 const PROFILES = {
@@ -65,9 +66,9 @@ const profile = PROFILES[PROFILE];
 const WS_HOLD_MS = Number(env('WS_HOLD_S', PROFILE === 'stress' ? '60' : String(parseDuration(profile.chat.duration)))) * 1000;
 
 const wsDelivery = new Trend('ws_delivery_ms', true);
-const wsSent = new Counter('ws_msgs_sent');
-const wsReceived = new Counter('ws_msgs_received');
-const wsDuplicated = new Counter('ws_msgs_duplicated'); // el mismo mensaje llegó más de una vez al mismo socket
+const wsSent = new Counter('chat_msgs_sent');
+const wsReceived = new Counter('chat_msgs_received');
+const wsDuplicated = new Counter('chat_msgs_duplicated'); // el mismo mensaje llegó más de una vez al mismo socket
 const wsConnectOk = new Rate('ws_connect_ok');
 const wsErrors = new Counter('ws_errors');
 
@@ -216,13 +217,16 @@ export function chat(data) {
   const res = ws.connect(url, { tags: { name: 'WS channel' } }, (socket) => {
     socket.on('open', () => {
       socket.setInterval(() => {
-        socket.send(JSON.stringify({ content: `${me}${Date.now()}` }));
+        const content = `${me}${Date.now()}`;
+        if (DEBUG) console.log(`sent vu=${__VU} ${content}`);
+        socket.send(JSON.stringify({ content }));
         wsSent.add(1);
       }, SEND_INTERVAL_MS);
       socket.setTimeout(() => socket.close(), WS_HOLD_MS);
     });
 
     socket.on('message', (raw) => {
+      if (DEBUG) console.log(`recv vu=${__VU} me=${me} ${String(raw).slice(0, 200)}`);
       let msg;
       try {
         msg = JSON.parse(raw);

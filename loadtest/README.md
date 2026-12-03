@@ -4,9 +4,11 @@ Un script, `discordia.js`, con dos escenarios que corren a la vez:
 
 - **`chat_realtime`**: cada usuario virtual abre el WebSocket de un canal
   (`/api/v1/chat/channels/<id>/ws`) y manda un mensaje cada `SEND_INTERVAL_S` (5 s). Mide cuánto tarda cada
-  mensaje en llegarle a los demás (`ws_delivery_ms`), cuántos se mandan y reciben (`ws_msgs_sent`,
-  `ws_msgs_received`; en régimen, recibidos ≈ enviados × (VUs − 1)), si un mismo mensaje llega dos veces
-  (`ws_msgs_duplicated`) y si el WebSocket abre (`ws_connect_ok`).
+  mensaje en llegarle a los demás (`ws_delivery_ms`), cuántos se mandan y reciben (`chat_msgs_sent`,
+  `chat_msgs_received`; en régimen, recibidos ≈ enviados × (VUs − 1)), si un mismo mensaje llega dos veces
+  (`chat_msgs_duplicated`) y si el WebSocket abre (`ws_connect_ok`). `ws_msgs_sent` / `ws_msgs_received`
+  son las de k6: cuentan todos los frames, incluido el eco de los propios y los mensajes mandados por REST.
+  `-e DEBUG=1` loguea cada mensaje mandado y recibido.
 - **`api_browse`**: pedidos REST a ritmo fijo, mezclando `GET /users/me`, `GET /servers`, el historial del
   canal y `POST` de un mensaje.
 

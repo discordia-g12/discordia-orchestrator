@@ -15,7 +15,7 @@ JWT, el rate limit y la resolución de identidad.
 
 | Escenario | Qué hace | Métricas |
 |---|---|---|
-| `chat_realtime` | Cada usuario virtual abre el WebSocket de un mismo canal y manda un mensaje cada 5 s | `ws_delivery_ms` (envío → llegada a los otros), `ws_msgs_sent` / `ws_msgs_received` / `ws_msgs_duplicated`, `ws_connect_ok`, `ws_errors` |
+| `chat_realtime` | Cada usuario virtual abre el WebSocket de un mismo canal y manda un mensaje cada 5 s | `ws_delivery_ms` (envío → llegada a los otros), `chat_msgs_sent` / `chat_msgs_received` / `chat_msgs_duplicated`, `ws_connect_ok`, `ws_errors` |
 | `api_browse` | Pedidos REST a ritmo fijo: `GET /users/me`, `GET /servers`, historial del canal (`limit=50`) y `POST` de mensaje | `http_req_duration` por endpoint, `http_req_failed` |
 
 Un canal con todos adentro es el peor caso del fan-out: cada mensaje se entrega a VUs − 1 conexiones.
@@ -67,11 +67,16 @@ contención. Todos los umbrales pasaron, 0 errores en 284 pedidos HTTP y 31/31 c
   mirar en `load`.
 - **Abrir el WebSocket tarda ~200 ms**: incluye el `channelAccessGuard` (Chat → Server-Roles). Solo pesa al
   conectar, no en cada mensaje.
-- **Mensajes: 20 enviados y 50 recibidos.** Con 2 conexiones lo esperado es 20 (cada uno recibe los del
-  otro). Las latencias de todos los recibidos son de ≤ 31 ms, así que no son mensajes viejos repetidos sino
-  entregas de esta corrida. En el código no aparece un doble envío (`PubSubService` deduplica las
-  suscripciones), así que el script ahora cuenta aparte las entregas repetidas (`ws_msgs_duplicated`) para
-  confirmarlo en la próxima corrida. _Pendiente_.
+- **Entrega por WebSocket: correcta.** Se verificó con una corrida con `DEBUG=1` (cada mensaje mandado y
+  recibido logueado): 11 enviados, 10 recibidos por el otro usuario (el último salió al cerrar el socket),
+  0 duplicados, p95 de entrega 21 ms. Cada mensaje se guarda una vez y llega una sola vez a **todas** las
+  conexiones del canal, incluida la de quien lo mandó (el cliente usa ese eco como confirmación); los
+  mensajes mandados por REST también llegan en vivo, y el orden se respeta (los `id` llegan crecientes y
+  iguales en las dos conexiones).
+- **Error del script, corregido.** Las primeras corridas mostraban 20–22 enviados y 40–50 recibidos. No era
+  el sistema: los contadores se llamaban `ws_msgs_sent` / `ws_msgs_received`, que son métricas propias de
+  k6 (cuentan todos los frames), así que el resumen sumaba las dos. Se reprodujo con un servidor WebSocket
+  local y se renombraron a `chat_msgs_*`. Los tiempos de esas corridas siguen valiendo.
 
 ### Local — `load` (50 WebSockets + 10 req/s, 5 min)
 
