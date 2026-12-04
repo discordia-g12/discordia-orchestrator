@@ -95,6 +95,7 @@ infra/terraform/      infraestructura de AWS y Cloudflare
 livekit/              configuración del servidor de LiveKit
 rabbitmq/             configuración de RabbitMQ
 docs/                 arquitectura, bitácora del proyecto y deuda técnica
+loadtest/             pruebas de carga con k6 (API y entrega de mensajes por WebSocket)
 init-dbs.sql          crea las cuatro bases en el PostgreSQL local
 ```
 
@@ -106,6 +107,7 @@ init-dbs.sql          crea las cuatro bases en el PostgreSQL local
 | [`docs/BITACORA.md`](docs/BITACORA.md) | Evolución semanal del backlog |
 | [`docs/DEUDA-TECNICA.md`](docs/DEUDA-TECNICA.md) | Lo que queda pendiente a propósito, con el motivo |
 | [`deploy/README.md`](deploy/README.md) | Compose por nodo, local y producción |
+| [`docs/PRUEBAS-DE-CARGA.md`](docs/PRUEBAS-DE-CARGA.md) | Escenarios de k6, resultados, cuellos de botella y acciones tomadas |
 | `org-docs/docs/architecture/decisions/` | ADRs generales (microservicios, stack, bases, outbox, gateway, WebSockets, voz, sagas, clientes) |
 
 Cada servicio tiene además sus propios ADRs en su carpeta `docs/`.

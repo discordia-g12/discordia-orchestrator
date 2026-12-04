@@ -65,6 +65,8 @@ services:
       - NOTIFICATION_URL=http://${REALTIME_HOST:-host.docker.internal}:3001
       - LIVEKIT_SIGNALING_URL=http://${REALTIME_HOST:-host.docker.internal}:7880
       - PAYMENTS_URL=http://${INFRA_HOST:-host.docker.internal}:8003
+      # Rate limit global por IP (req/min). Se sube solo en local para k6 (loadtest/README.md)
+      - GLOBAL_RATE_LIMIT_MINUTE=${GLOBAL_RATE_LIMIT_MINUTE:-300}
     env_file:
       # Solo producción: Origin Certificate de Cloudflare e IPs de confianza (ver gateway.env.example).
       # Sin este archivo Kong usa un certificado autofirmado propio, suficiente para local.

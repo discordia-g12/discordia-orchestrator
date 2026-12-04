@@ -23,3 +23,5 @@ yarn-error.log*
 *.pem
 *.tfvars
 *.pkg
+# Resultados crudos de k6 (los números van a docs/PRUEBAS-DE-CARGA.md)
+loadtest/results/
