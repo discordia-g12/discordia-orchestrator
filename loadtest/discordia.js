@@ -26,7 +26,7 @@ const PROFILES = {
   },
   load: {
     chat: { executor: 'constant-vus', vus: 50, duration: '5m' },
-    api: { executor: 'constant-arrival-rate', rate: 10, timeUnit: '1s', duration: '5m', preAllocatedVUs: 20 },
+    api: { executor: 'constant-arrival-rate', rate: 10, timeUnit: '1s', duration: '5m', preAllocatedVUs: 20, maxVUs: 150 },
   },
   stress: {
     chat: {
@@ -57,7 +57,7 @@ const PROFILES = {
   // REST sí: 2 req/s = 120/min, más los upgrades de los WebSockets, queda debajo
   prod: {
     chat: { executor: 'constant-vus', vus: 50, duration: '5m' },
-    api: { executor: 'constant-arrival-rate', rate: 2, timeUnit: '1s', duration: '5m', preAllocatedVUs: 5 },
+    api: { executor: 'constant-arrival-rate', rate: 2, timeUnit: '1s', duration: '5m', preAllocatedVUs: 5, maxVUs: 50 },
   },
 };
 if (!PROFILES[PROFILE]) throw new Error(`PROFILE desconocido: ${PROFILE} (${Object.keys(PROFILES).join(', ')})`);
