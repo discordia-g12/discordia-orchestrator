@@ -4,7 +4,7 @@ Requisito no funcional de la consigna: al menos un escenario de carga con usuari
 endpoints críticos, incluida la entrega de mensajes en tiempo real, con resultados, cuellos de botella y
 acciones tomadas. Cómo correrlo: [`loadtest/README.md`](../loadtest/README.md).
 
-> Estado: corrieron `smoke` (3/12/2026) y `load` (3/12 y 4/12/2026) en local. Faltan `stress` en local y `prod`. Las secciones
+> Estado: corrieron en local `smoke` (3/12/2026), `load` (3/12 y 4/12) y `stress` (4/12). Falta `prod`. Las secciones
 > con _pendiente_ se completan con los números de cada corrida (`loadtest/results/*.json`, no versionados) y
 > capturas de Grafana.
 
@@ -161,10 +161,82 @@ WebSocket). Errores HTTP 0.19 % (6 de 3040, todos `504` de Kong en las rutas RES
   50 WebSockets + 10 req/s y el stack caliente aguanta. Lo que no cumple en las dos corridas es la entrega por
   WebSocket. Para `stress` se hace una corrida corta de calentamiento antes de medir.
 
-### Local — `stress` (0 → 300 WebSockets, 5 → 100 req/s)
+### Local — `stress` (0 → 300 WebSockets, 5 → 100 req/s, 7 min) — 4/12/2026 09:23
 
-_pendiente_: en qué punto se rompe cada umbral, qué contenedor se satura (CPU / memoria en Grafana) y qué
-errores aparecen (429, 502, 503, timeouts, cierres de WebSocket).
+Se corrió después de las dos `load`, con el stack ya caliente. Umbrales: **fallaron 5 de 7**. Solo pasaron
+`GET /users/me` (p95 149 ms) y la apertura de WebSockets (99.25 %, 934 de 941). Errores HTTP 7.35 % (1058 de
+14 390).
+
+| Métrica | p50 | p90 | p95 | p99 | Máx |
+|---|---|---|---|---|---|
+| `GET /users/me` (Auth-User) | 10.7 ms | 88 ms | 149 ms | 274 ms | 824 ms |
+| `GET /servers` (Server-Roles) | 170 ms | 8.59 s | **9.69 s** | 17.4 s | 28.8 s |
+| `GET messages` (Chat → Server-Roles) | 297 ms | 29.0 s | **44.3 s** | 58.6 s | 60 s |
+| `POST message` (Chat → Server-Roles) | 532 ms | 10.04 s | **10.07 s** | 10.18 s | 11.3 s |
+| Entrega por WebSocket | 3.72 s | 11.6 s | **12.6 s** | 21.2 s | 30.5 s |
+| Apertura del WebSocket | 1.5 s | 21.4 s | 25.4 s | 31.8 s | 43.5 s |
+
+<!-- CAPTURA 3: docs/img/carga/stress-0412-kong.png — latencia por ruta / upstream de Kong en el tiempo.
+     Es la que muestra en qué etapa se rompe cada ruta y que /users/me se mantiene plana. -->
+
+- **Kong no es el límite.** `GET /users/me` pasa por el mismo Kong (1 worker, 0.5 CPU), valida el mismo JWT y
+  se mantiene en p95 149 ms con el resto colapsado. Lo que se rompe es lo que hay detrás.
+- **Todo lo que pasa por Server-Roles colapsa.** `GET /servers` (Server-Roles directo) llega a p95 9.7 s, y el
+  historial y el `POST` (que llaman al `channelAccessGuard`) quedan peor. Server-Roles corre un solo proceso
+  de uvicorn con 0.5 CPU y el pool de SQLAlchemy por defecto (5 conexiones + 10 de overflow, espera de 30 s),
+  y lo llaman a la vez `GET /servers`, cada historial, cada `POST`, cada WebSocket que se abre y cada mensaje
+  (`/check-message`, palabras prohibidas y emojis). Los logs de Server-Roles lo confirman: 36 `QueuePool limit of size 5 overflow 10 reached` y
+  56 timeouts al abrir conexiones nuevas a Postgres (el overflow abre y cierra conexiones en cada pico). Es el
+  mismo `TimeoutError` de la `load` del 3/12, ahora reproducible.
+- **`POST message` se corta en 10 s**: p95, p99 y máximo pegados a 10 s son el `read_timeout` de 10 s del
+  servicio `chat-engine-rest` en Kong, que responde `504`. `GET messages` llega a 60 s, que es el timeout de k6
+  (24 `request timeout` en el log); queda _pendiente_ ver por qué Kong no lo corta a los 10 s.
+- **La entrega en tiempo real se degrada incluso en la mediana** (3.7 s). 11 826 mensajes generaron 2 052 719
+  entregas (~174 conexiones por mensaje en promedio, ~4 300 frames/s) en un solo proceso de Chat con 0.75 CPU,
+  que además atiende el REST y espera a Server-Roles. Ningún frame se pierde por error (18 `ws_errors`, 7
+  aperturas fallidas), pero llegan tarde.
+- **La carga REST real fue menor que la pedida.** k6 llegó al tope de 300 VUs a los ~5 min y descartó 5860
+  iteraciones: con respuestas de 10–60 s cada VU queda bloqueado. Se sostuvieron ~30 req/s de promedio, nunca
+  los 100. El sistema ya estaba roto antes de llegar al pico.
+- **Punto de quiebre:** en la repetición con `docker stats`, Server-Roles llega a su límite de CPU hacia el
+  minuto 4, al final de la segunda etapa (~200 WebSockets, ~60 req/s pedidos), y no baja hasta el final. Con
+  la `load` sana a 50 WebSockets + 10 req/s, el quiebre está entre esos dos puntos. Afinar con Grafana
+  (CAPTURA 3).
+
+#### Repetición con el pool de Server-Roles más grande — 4/12/2026 09:42
+
+Misma corrida después de subir el pool de Server-Roles a 15 + 5 (ver [Acciones tomadas](#acciones-tomadas)),
+con `docker stats` cada 5 s. **Empeoró**: fallan 6 de 7 umbrales.
+
+| p95 | 09:23 (pool 5 + 10) | 09:42 (pool 15 + 5) |
+|---|---|---|
+| `GET /users/me` | 149 ms | 86 ms |
+| `GET /servers` | 9.69 s | 30.6 s |
+| `GET messages` | 44.3 s | 30.7 s |
+| `POST message` | 10.07 s | 10.04 s |
+| Entrega por WebSocket | 12.6 s (p50 3.7 s) | 25.4 s (p50 483 ms) |
+| WebSockets abiertos | 99.25 % | **70.57 %** (861 de 1220) |
+| Errores HTTP | 7.35 % | 14.81 % |
+| `QueuePool limit ... reached` en Server-Roles | 36 | 8016 |
+| Timeouts al abrir conexiones a Postgres | 56 | 0 |
+| Respuestas `500` de Server-Roles | 14 | 2672 |
+
+CPU por contenedor (`docker stats`; 100 % = 1 CPU, así que el tope de cada uno es su límite del compose):
+
+| Contenedor | Límite | Promedio | Máx | Comportamiento |
+|---|---|---|---|---|
+| `server-roles-service` | 0.5 | 32 % | 58 % | **Clavado en ~50 % desde el minuto 4 hasta el final** (de 200 WebSockets / 60 req/s en adelante) |
+| `chat-engine-service` | 0.75 | 33 % | 77 % | Picos al límite (73–76 %) en la tercera etapa, el resto entre 30 y 65 % |
+| `gateway` | 0.5 | 18 % | 43 % | Nunca al límite |
+| `local-postgres` | — | 8 % | 42 % | 10–20 % mientras Server-Roles está saturado: la base no es el límite |
+
+- **El pool no era la causa, era el síntoma.** Server-Roles se queda sin CPU (un proceso, 0.5 CPU). Cada
+  pedido retiene su conexión mientras espera CPU, así que con más conexiones entran más pedidos a la vez y cada
+  uno tarda más: los pedidos que esperan conexión llegan a los 30 s de `pool_timeout` y salen con `500`. Lo
+  único que mejoró es que ya no abre y cierra conexiones (0 timeouts de conexión).
+- **Postgres y Kong tienen margen**; Chat toca su límite en los picos (hipótesis #5).
+- Las corridas en local varían (ver [Evolución](#evolución-entre-corridas)), así que una corrida de cada lado
+  no alcanza para afirmar que el pool más grande empeora; sí alcanza para decir que no mejora.
 
 ### Producción — `prod`
 
@@ -177,19 +249,20 @@ diseño):
 
 | # | Dónde | Por qué podría serlo | Cómo se ve | Resultado |
 |---|---|---|---|---|
-| 1 | Rate limit de Kong | 300 req/min por IP; detrás de Cloudflare es por IP real, pero en una red compartida (facultad, NAT) muchos usuarios son una IP | 429 en k6 sin subir el límite | _pendiente_ |
-| 2 | Kong con 1 worker (`KONG_NGINX_WORKER_PROCESSES=1`) | Toda la API y los WebSockets pasan por un solo proceso de nginx | CPU de `gateway` al 100 % y p95 de todas las rutas subiendo juntas | En `load`, secundario: el 3/12 la latencia propia de Kong llegó a p95 ~1.8 s en algunas rutas, muy por debajo del upstream; el 4/12 no se vio. Revisar en `stress` |
-| 3 | Identidad canónica (Kong → Auth-User) | `auth0_validator.lua` la resuelve contra Auth-User; está cacheada en memoria de Kong, así que solo debería pesar en el arranque (muchos usuarios nuevos a la vez) | Pico de latencia al principio de la corrida, atado a `auth-service` | _pendiente_ |
-| 4 | Server-Roles (y el `channelAccessGuard` de Chat que lo consulta) | 0.5 CPU, un proceso de uvicorn y pool de SQLAlchemy por defecto; lo llaman `GET /servers`, cada historial, cada `POST` y cada WebSocket que se abre, y Notification en cada mensaje (`/internal/channels/{id}/viewers`) | Conexiones lentas / fallidas con `server-roles-service` cargado | **Parcial**: en la corrida del 3/12, p95 de 0.6–1.3 s en todo lo que pasa por Server-Roles contra 86 ms en lo que no, upstream de Kong hasta 6.2 s y `TimeoutError` de conexión a Postgres. En la del 4/12 (sin cambios de código) p95 ≤ 113 ms y solo el p99 más alto (420–550 ms). Con 50 WebSockets + 10 req/s aguanta; se define en `stress` |
-| 5 | Chat en un solo proceso Node | Recibe, guarda en Mongo y hace el fan-out a todas las conexiones del canal | `ws_delivery_ms` sube con los VUs y CPU de `chat-engine-service` alta | **Candidato principal** en `load`: la entrega por WebSocket es lo único que falla en las dos corridas (p95 382 ms el 4/12) y no pasa por Server-Roles. Falta medir CPU de Chat con `docker stats` en `stress` |
+| 1 | Rate limit de Kong | 300 req/min por IP; detrás de Cloudflare es por IP real, pero en una red compartida (facultad, NAT) muchos usuarios son una IP | 429 en k6 sin subir el límite | No aplica en local (límite subido a 100 000); se ve en `prod` |
+| 2 | Kong con 1 worker (`KONG_NGINX_WORKER_PROCESSES=1`) | Toda la API y los WebSockets pasan por un solo proceso de nginx | CPU de `gateway` al 100 % y p95 de todas las rutas subiendo juntas | En `load`, secundario: el 3/12 la latencia propia de Kong llegó a p95 ~1.8 s en algunas rutas, muy por debajo del upstream; el 4/12 no se vio. **Descartado en `stress`**: `GET /users/me` pasa por Kong y queda en p95 149 ms con el resto colapsado |
+| 3 | Identidad canónica (Kong → Auth-User) | `auth0_validator.lua` la resuelve contra Auth-User; está cacheada en memoria de Kong, así que solo debería pesar en el arranque (muchos usuarios nuevos a la vez) | Pico de latencia al principio de la corrida, atado a `auth-service` | **No es cuello de botella**: `GET /users/me` cumple el umbral en las tres corridas, incluida `stress` |
+| 4 | Server-Roles (y el `channelAccessGuard` de Chat que lo consulta) | 0.5 CPU, un proceso de uvicorn y pool de SQLAlchemy por defecto; lo llaman `GET /servers`, cada historial, cada `POST` y cada WebSocket que se abre (`/access`), y cada mensaje por WebSocket o REST para revisar palabras prohibidas y emojis (`/check-message`). Notification solo lo consulta (`/viewers`) cuando el mensaje tiene a quién avisar, y los de k6 no | Conexiones lentas / fallidas con `server-roles-service` cargado | **Parcial**: en la corrida del 3/12, p95 de 0.6–1.3 s en todo lo que pasa por Server-Roles contra 86 ms en lo que no, upstream de Kong hasta 6.2 s y `TimeoutError` de conexión a Postgres. En la del 4/12 (sin cambios de código) p95 ≤ 113 ms y solo el p99 más alto (420–550 ms). Con 50 WebSockets + 10 req/s aguanta. **Confirmado en `stress`**, por CPU (clavado en 0.5 desde ~200 WebSockets / 60 req/s), no por la base: `GET /servers` p95 9.7 s, historial 44 s, `POST` cortado por el timeout de Kong (10 s) |
+| 5 | Chat en un solo proceso Node | Recibe, guarda en Mongo y hace el fan-out a todas las conexiones del canal | `ws_delivery_ms` sube con los VUs y CPU de `chat-engine-service` alta | **Candidato principal** en `load`: la entrega por WebSocket es lo único que falla en las dos corridas (p95 382 ms el 4/12) y no pasa por Server-Roles. **Confirmado en `stress`**: entrega p50 3.7 s / p95 12.6 s con ~174 conexiones por mensaje. En la repetición, Chat llega a su límite (0.75 CPU) en los picos, pero Server-Roles se satura antes y durante más tiempo |
 | 6 | Atlas / RDS (producción) | Tiers chicos | Latencia de historial y `POST` en prod muy por encima de local | _pendiente_ |
 
 ## Acciones tomadas
 
 | Cuello de botella | Cambio | Antes | Después |
 |---|---|---|---|
-| Rate limit global sin forma de ajustarlo para pruebas | `GLOBAL_RATE_LIMIT_MINUTE` en el Gateway (default 300, producción sin cambios) | k6 recibe 429 al pasar 300 req/min | _pendiente_ |
-| _pendiente_ | | | |
+| Rate limit global sin forma de ajustarlo para pruebas | `GLOBAL_RATE_LIMIT_MINUTE` en el Gateway (default 300, producción sin cambios) | k6 recibe 429 al pasar 300 req/min | `load` y `stress` sin ningún 429 |
+| Pool de conexiones de Server-Roles agotado (#4) | `pool_size` 5 → 15 y `max_overflow` 10 → 5, configurables con `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` (Server-Roles). El máximo sube de 15 a 20 conexiones, no más, porque el RDS `db.t4g.micro` admite ~80 entre todos los servicios; lo que cambia es que 15 quedan abiertas en vez de abrir y cerrar conexiones en cada pico | `stress` 4/12 09:23: 36 `QueuePool limit of size 5 overflow 10 reached` y 56 timeouts al abrir conexiones nuevas a Postgres; `GET /servers` p95 9.7 s, historial 44 s, 7.35 % de errores | `stress` 4/12 09:42: no mejora. 8016 `QueuePool limit` y 2672 `500`; `GET /servers` p95 30.6 s; 14.81 % de errores. Server-Roles clavado en su límite de CPU: el pool era el síntoma (ver la repetición en `stress`). **Revertido** |
+| Server-Roles sin CPU (#4): Chat le pregunta `/access` en cada historial, `POST`, edición, reacción, pin, búsqueda y apertura de WebSocket | Cache de `/access` en Chat (ADR-08 de Chat-Engine-Service): en memoria por usuario y canal, 30 s o hasta que vence el mute, y se vacía con cualquier evento de permisos. Pedidos simultáneos comparten una consulta. Cubre ~30 % de las llamadas a Server-Roles en `stress` (el resto es `/check-message`, uno por mensaje, y `GET /servers`) | `stress` 4/12 09:23 (pool por defecto): `GET /servers` p95 9.7 s, historial 44 s, `POST` 10 s, apertura de WebSocket p95 25 s, 7.35 % de errores | _pendiente_ (repetir `stress`) |
 
 Cada acción sobre un servicio va en su repo; si es una decisión de arquitectura (por ejemplo, cachear permisos
 en Chat), con su ADR.
