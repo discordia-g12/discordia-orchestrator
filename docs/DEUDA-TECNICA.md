@@ -60,11 +60,11 @@ Verificación: el CI de cada repo en verde y levantar `deploy/docker-compose.yml
 |---|-----------|---------|
 | C1 | **Aplicar en vivo los cambios de rol** | `EventConsumer` solo se suscribe a `member.*` y solo maneja `banned`, `kicked`, `left`, `muted` y `unmuted`. Si a alguien le sacan un rol (`member.role_removed`) o un rol pierde `SEND_MESSAGES` (`role.permissions_updated`, `role.deleted`), la sesión abierta sigue con `canSend: true` hasta que reconecta. Para `member.role_*` alcanza con volver a llamar a `/internal/channels/{id}/access` para las sesiones de ese usuario en ese servidor y mandar `PERMISSIONS_UPDATED` con el `canSend` nuevo (y cerrar la sesión si ya no puede ver el canal). Para `role.*` el evento no trae `user_id` (hoy `handleEvent` lo descarta): o se rechequean todas las sesiones del servidor, o Server-Roles agrega la lista de usuarios afectados al payload. Lo mismo pasa con `channel.deleted`: las sesiones de un canal borrado quedan abiertas. |
 | C3 | Más de una instancia del chat | Hoy hay una sola. Los mensajes ya se reparten entre instancias por Redis Pub/Sub (`PubSubService`: `channel:<id>`, `inbox:<id>` y la presencia), así que una segunda instancia entregaría bien lo que escribe cada uno. Falta una cola por instancia: `chat_engine_events` es compartida y cada evento (ban, mute, cambio de permisos) le llega a una sola, que solo cierra o actualiza sus propios sockets. Usar `RABBITMQ_QUEUE` distinto por instancia, idealmente `exclusive`/`auto-delete` con el nombre del contenedor. Los timers de fin de mute (`scheduleMuteExpiry`) también son de cada instancia. El outbox de hilos ya aguanta varias: dos relays pueden publicar el mismo aviso y Notification lo descarta por `event_id`. |
-| C5 | Fijados sin auditoría | Fijar y desfijar en un servidor (`PUT`/`DELETE /channels/:id/messages/:mid/pin`, ADR-05 de Chat) no deja rastro en el audit log, a diferencia del borrado por un moderador. Publicar `message.pinned` / `message.unpinned` como `message.deleted_by_moderator` y sumarlos a `AUDIT_ROUTING_KEYS`, al mapper y a las acciones de Notification-Audit-Metrics. |
+| C5 | Fijados sin auditoría | Fijar y desfijar en un servidor (`PUT`/`DELETE /channels/:id/messages/:mid/pin`, ADR-005 de Chat) no deja rastro en el audit log, a diferencia del borrado por un moderador. Publicar `message.pinned` / `message.unpinned` como `message.deleted_by_moderator` y sumarlos a `AUDIT_ROUTING_KEYS`, al mapper y a las acciones de Notification-Audit-Metrics. |
 
 ## Mensajes directos (Auth, Chat, Server-Roles y clientes)
 
-Contexto: [ADR 0011](../org-docs/docs/architecture/decisions/0011-mensajes-directos.md).
+Contexto: [ADR 0011](adr/0011-mensajes-directos.md).
 
 | # | Qué falta | Detalle |
 |---|-----------|---------|
@@ -83,14 +83,14 @@ Contexto: [ADR 0011](../org-docs/docs/architecture/decisions/0011-mensajes-direc
 | V3 | Llamadas abiertas antes del deploy del consumidor | Voice guarda de qué servidor es cada llamada recién desde `/join` con la versión nueva (`user:{id}:voice_server`). A quien ya estaba en una llamada al desplegar, un ban no lo saca hasta que vuelva a entrar. Se resuelve solo en cuanto todos vuelven a unirse; no hace falta migrar nada. |
 | V4 | Evento que falla al aplicarse | Si Redis o LiveKit fallan mientras se procesa un ban, el evento se descarta (no se reencola para no entrar en loop). El bloqueo suele quedar guardado igual (es lo primero que se escribe), pero el usuario sigue en la llamada actual. Si pasa seguido, reencolar con un límite de reintentos (header `x-death` con una dead-letter queue). |
 
-Llamadas privadas (#50): contexto en [ADR 0015](../org-docs/docs/architecture/decisions/0015-llamadas-privadas.md)
-y en el ADR-04 de Voice-Signaling-Session-Service.
+Llamadas privadas (#50): contexto en [ADR 0015](adr/0015-llamadas-privadas.md)
+y en el ADR-004 de Voice-Signaling-Session-Service.
 
 | # | Qué falta | Detalle |
 |---|-----------|---------|
-| V5 | Timer del timbre en memoria | El `setTimeout` de 30 s vive en la instancia que atendió el inicio. Si Voice se reinicia mientras suena (un deploy), nadie publica `CALL_ENDED` con `missed`: el TTL de 45 s de `call:<id>` libera el ocupado y el cliente da la llamada por perdida a los `expiresAt + 10 s`. Con más de una instancia de Voice pasa lo mismo. Para escalar, un barrido periódico de llamadas vencidas con el mismo compare-and-set (y mover también la presencia, ADR-02 de Voice). |
+| V5 | Timer del timbre en memoria | El `setTimeout` de 30 s vive en la instancia que atendió el inicio. Si Voice se reinicia mientras suena (un deploy), nadie publica `CALL_ENDED` con `missed`: el TTL de 45 s de `call:<id>` libera el ocupado y el cliente da la llamada por perdida a los `expiresAt + 10 s`. Con más de una instancia de Voice pasa lo mismo. Para escalar, un barrido periódico de llamadas vencidas con el mismo compare-and-set (y mover también la presencia, ADR-002 de Voice). |
 | V6 | Un bloqueo no corta una llamada activa | `call-access` se consulta al iniciar y al aceptar. Si uno bloquea al otro durante la llamada, sigue hasta que alguien corte. Para cortarla, Auth tendría que avisar el bloqueo (hoy no publica eventos de relaciones, ver M2) y Voice terminarla con `unavailable`. |
-| V7 | Sin aviso con la app cerrada | La llamada suena solo si el inbox está conectado. El push ya existe (ADR-08 de Notification, tokens de Expo y Web Push), pero Voice no lo usa: falta que una llamada entrante mande push y, en mobile, una notificación de alta prioridad (CallKit / ConnectionService) para sonar con el teléfono bloqueado. |
+| V7 | Sin aviso con la app cerrada | La llamada suena solo si el inbox está conectado. El push ya existe (ADR-008 de Notification, tokens de Expo y Web Push), pero Voice no lo usa: falta que una llamada entrante mande push y, en mobile, una notificación de alta prioridad (CallKit / ConnectionService) para sonar con el teléfono bloqueado. |
 | V8 | La llamada no queda en el chat | Ni "llamada perdida" ni la duración aparecen en la conversación: quien no estaba conectado no se entera de que lo llamaron. Voice podría pedirle a Chat que guarde un mensaje de sistema al terminar (otro endpoint interno), con cuidado de no contarlo como no leído de quien llamó. |
 | V9 | `POST /internal/inbox/events` de Chat: secreto opcional | Exige `X-Internal-Token` (`INTERNAL_API_TOKEN`, compartido con Voice y Notification), pero solo si la variable está cargada: sin ella, quien llegue al 3000 de realtime sin pasar por Kong puede publicar un `CALL_*` o `NOTIFICATION_*` en el inbox de cualquiera. Falta cargarla en el `nodes.env` de realtime y después volverla obligatoria (que Chat no arranque sin ella). El resto de `/internal` (M1, P1) sigue protegido solo por red: el mismo helper (`requireInternalToken`) sirve para cerrarlo. |
 Un startup_failure en main no avisa a nadie, y el deploy de Voice estuvo frenado 6 días sin que se notara. Lo sumaría a docs/DEUDA-TECNICA.md: avisar cuando falla el CD de main (notificaciones de Actions o un check periódico que compare el SHA desplegado con el de main).
@@ -125,19 +125,19 @@ Un startup_failure en main no avisa a nadie, y el deploy de Voice estuvo frenado
 
 ## Observabilidad
 
-Contexto: ADR-O1 a ADR-O4 en `observability/docs/` y §10 de `ARQUITECTURA.md`.
+Contexto: ADR-001 a ADR-004 en `observability/docs/` y §10 de `ARQUITECTURA.md`.
 
 | # | Qué falta | Detalle |
 |---|-----------|---------|
-| O1 | `/metrics` propio en cada servicio | El nivel 2 (comportamiento) solo tiene el RED del gateway (plugin `prometheus` de Kong) y RabbitMQ. Ningún servicio expone `/metrics`: no hay latencia interna, ni estado del outbox, ni dependencias de `/readyz` (`discordia_dependency_up`), ni runtime de Node (`nodejs_*`). Sumar `prom-client` (Chat, Voice, Notification) y `prometheus-fastapi-instrumentator` o `prometheus_client` (Auth, Server-Roles, Payments) con las convenciones de `observability/docs/observability-conventions.md` (rutas como plantilla, sin IDs en labels). Para scrapearlos desde infra: un puerto por servicio y su regla de Security Group, o pasar a Alloy por nodo (ADR-O3). |
-| O2 | Las alertas no avisan a nadie | Las reglas evalúan en Prometheus y se ven en *Alerts* y en el Overview, pero no hay Alertmanager ni canal (ADR-O4). Si se agranda infra (I2) o se pasa a un nodo de monitoreo (ADR-O1), sumar Alertmanager con un receptor (Discord/Slack/mail) y la alarma `Watchdog`. Mientras tanto, mirar el Overview después de cada deploy. |
-| O3 | Métricas de negocio | Notification arma el estado de la plataforma y los incidentes (historia 74, con migraciones y `audit_logs`, ADR-03 del servicio). Faltan las métricas de negocio 70–73 (consumidor de eventos de RabbitMQ y tablas agregadas por día, ADR-O2). Las rutas `/api/v1/audit` y `/api/v1/metrics` de Kong todavía dan 404. |
+| O1 | `/metrics` propio en cada servicio | El nivel 2 (comportamiento) solo tiene el RED del gateway (plugin `prometheus` de Kong) y RabbitMQ. Ningún servicio expone `/metrics`: no hay latencia interna, ni estado del outbox, ni dependencias de `/readyz` (`discordia_dependency_up`), ni runtime de Node (`nodejs_*`). Sumar `prom-client` (Chat, Voice, Notification) y `prometheus-fastapi-instrumentator` o `prometheus_client` (Auth, Server-Roles, Payments) con las convenciones de `observability/docs/observability-conventions.md` (rutas como plantilla, sin IDs en labels). Para scrapearlos desde infra: un puerto por servicio y su regla de Security Group, o pasar a Alloy por nodo (ADR-003). |
+| O2 | Las alertas no avisan a nadie | Las reglas evalúan en Prometheus y se ven en *Alerts* y en el Overview, pero no hay Alertmanager ni canal (ADR-004). Si se agranda infra (I2) o se pasa a un nodo de monitoreo (ADR-001), sumar Alertmanager con un receptor (Discord/Slack/mail) y la alarma `Watchdog`. Mientras tanto, mirar el Overview después de cada deploy. |
+| O3 | Métricas de negocio | Notification arma el estado de la plataforma y los incidentes (historia 74, con migraciones y `audit_logs`, ADR-003 del servicio). Faltan las métricas de negocio 70–73 (consumidor de eventos de RabbitMQ y tablas agregadas por día, ADR-002). Las rutas `/api/v1/audit` y `/api/v1/metrics` de Kong todavía dan 404. |
 
 ---
 
 ## Imágenes (avatares e íconos de servidor)
 
-Contexto: [ADR-003](../Auth-User-Service/docs/ADR-003-Avatares.md). Todas las imágenes viven en el bucket S3
+Contexto: [ADR-003](../Auth-User-Service/docs/ADR-003-avatares.md). Todas las imágenes viven en el bucket S3
 `discordia-g12-media` (`infra/terraform/storage.tf`), bajo `avatars/` y `server-icons/`.
 
 ### Clientes

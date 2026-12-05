@@ -1,25 +1,36 @@
-# discordia-orchestrator
+# Discordia
 
-Repo raíz de Discordia (grupo 12, Ingeniería del Software II). Junta todos los repos como submódulos, el detalle de cómo se levanta el sistema completo, en local y en
-producción, la infraestructura (Terraform), el despliegue continuo y la documentación de arquitectura.
+Plataforma de comunicación en tiempo real (grupo 12, Ingeniería del Software II): servidores con canales de
+texto y voz, mensajes directos, llamadas, roles y moderación, notificaciones, puntos y boosts, y un backoffice
+para el staff.
 
-Cada servicio se puede levantar solo, desde su propio repo: ver el README de cada uno. Este repo sirve para
-levantarlos **todos juntos**.
+Este repo es el **punto de entrada**: junta todos los repos como submódulos y tiene la documentación general,
+el compose de los tres nodos, el despliegue continuo y la infraestructura.
+
+## Indice
+
+1. **Este README:** qué es cada repo y cómo levantar todo en local.
+2. **[Arquitectura](docs/ARQUITECTURA.md):** diagramas C4 (contexto, contenedores y componentes), cómo se
+   comunican los servicios, datos, resiliencia y observabilidad.
+3. **[Decisiones generales](docs/adr/):** ADRs que afectan a más de un servicio.
+4. **README de cada repo** (tabla de abajo): cómo levantarlo solo, su API y sus ADRs propios en `docs/`.
+5. **[Despliegue](deploy/README.md):** nodos, red, CD y Terraform.
+6. **[Bitácora](docs/BITACORA.md):** puntos por historia, qué se entregó en cada checkpoint y evolución del
+   backlog.
 
 ## Repos
 
 | Carpeta (submódulo) | Qué es | Stack | Nodo en producción |
 |---|---|---|---|
-| `Gateway` | API Gateway: valida los tokens de Auth0, rate limiting, enrutamiento | Kong 3.4 (Lua) | edge |
-| `Auth-User-Service` | Usuarios y perfiles | Python, FastAPI, PostgreSQL | edge |
-| `Server-Roles-Core-Service` | Servidores, canales, roles, permisos, moderación | Python, FastAPI, PostgreSQL | edge |
-| `Chat-Engine-Service` | Mensajería en tiempo real (WebSocket) e historial | Node.js, Fastify, MongoDB, Redis | realtime |
-| `Voice-Signaling-Session-Service` | Canales de voz: tokens de LiveKit y presencia | Node.js, Fastify, Redis, LiveKit | realtime |
-| `Notification-Audit-Metrics-Service` | Notificaciones, auditoría y métricas (esqueleto) | Node.js, Fastify, PostgreSQL | realtime |
-| `Payments-Monetization-Service` | Premium, puntos y boosts (esqueleto) | Python, FastAPI, PostgreSQL | infra |
-| `Discordia-WebApp` | Cliente web y app mobile (monorepo) | React + Vite, Expo / React Native | Cloudflare Pages |
-| `observability` | Dashboards y configuración de Prometheus y Grafana | Grafana, Prometheus | infra |
-| `org-docs` | Repo `.github` de la organización: perfil y ADRs generales | — | — |
+| [`Gateway`](Gateway/README.md) | API Gateway: valida los tokens de Auth0, rate limiting, enrutamiento | Kong 3.9 (Lua) | edge |
+| [`Auth-User-Service`](Auth-User-Service/README.md) | Usuarios y perfiles | Python, FastAPI, PostgreSQL | edge |
+| [`Server-Roles-Core-Service`](Server-Roles-Core-Service/README.md) | Servidores, canales, roles, permisos, moderación | Python, FastAPI, PostgreSQL | edge |
+| [`Chat-Engine-Service`](Chat-Engine-Service/README.md) | Mensajería en tiempo real (WebSocket) e historial | Node.js, Fastify, MongoDB, Redis | realtime |
+| [`Voice-Signaling-Session-Service`](Voice-Signaling-Session-Service/README.md) | Canales de voz: tokens de LiveKit y presencia | Node.js, Fastify, Redis, LiveKit | realtime |
+| [`Notification-Audit-Metrics-Service`](Notification-Audit-Metrics-Service/README.md) | Notificaciones, push, auditoría, estado de la plataforma y métricas | Node.js, Fastify, PostgreSQL | realtime |
+| [`Payments-Monetization-Service`](Payments-Monetization-Service/README.md) | Puntos y boosts de servidor | Python, FastAPI, PostgreSQL | infra |
+| [`Discordia-WebApp`](Discordia-WebApp/README.md) | Web, backoffice y app mobile (monorepo) | React + Vite, Expo / React Native | Cloudflare Pages |
+| [`observability`](observability/README.md) | Dashboards y configuración de Prometheus y Grafana | Grafana, Prometheus | infra |
 
 Los servicios se hablan por HTTP a través de Kong y por eventos en RabbitMQ (patrón Outbox). El detalle está
 en [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
@@ -79,12 +90,9 @@ Más detalle (nodos, redes, cómo probar que la caída de un nodo no tumba a los
 
 ## Producción y despliegue
 
-- **Infraestructura:** tres EC2 (edge, realtime e infra) en una VPC, un RDS, un bucket S3, el DNS y Cloudflare
-  Pages, en Terraform: [`infra/terraform/`](infra/terraform/).
-- **Despliegue continuo:** cada merge a `main` de un servicio lo despliega solo en su nodo (GitHub Actions →
-  OIDC → SSM), con healthcheck y rollback. Un merge a `main` de este repo que toque `deploy/`, `livekit/`,
-  `rabbitmq/` u `observability` despliega la configuración en los tres nodos. Ver
-  [`docs/ARQUITECTURA.md`, sección 11](docs/ARQUITECTURA.md#11-despliegue).
+Tres EC2 (edge, realtime e infra) en una VPC, un RDS, un bucket S3, Cloudflare (DNS, proxy y Pages) y
+Terraform. Cada merge a `main` de un servicio lo despliega solo en su nodo, con healthcheck y rollback. Todo
+el detalle en [`deploy/README.md`](deploy/README.md).
 
 ## Estructura
 
@@ -94,7 +102,7 @@ deploy/               compose de los tres nodos, scripts del CD (deploy-service.
 infra/terraform/      infraestructura de AWS y Cloudflare
 livekit/              configuración del servidor de LiveKit
 rabbitmq/             configuración de RabbitMQ
-docs/                 arquitectura, bitácora del proyecto y deuda técnica
+docs/                 arquitectura, ADRs generales, bitácora, deuda técnica y pruebas de carga
 loadtest/             pruebas de carga con k6 (API y entrega de mensajes por WebSocket)
 init-dbs.sql          crea las cuatro bases en el PostgreSQL local
 ```
@@ -103,11 +111,11 @@ init-dbs.sql          crea las cuatro bases en el PostgreSQL local
 
 | Documento | Contenido |
 |---|---|
-| [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | Arquitectura, red, comunicación entre servicios, resiliencia, despliegue y decisiones |
-| [`docs/BITACORA.md`](docs/BITACORA.md) | Evolución semanal del backlog |
+| [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | Arquitectura del sistema (C4), comunicación, datos, resiliencia y observabilidad |
+| [`docs/adr/`](docs/adr/) | ADRs generales, numerados `NNNN` |
+| [`deploy/README.md`](deploy/README.md) | Nodos, red, compose por nodo, CD y Terraform |
+| [`docs/BITACORA.md`](docs/BITACORA.md) | Puntos, checkpoints y evolución semanal del backlog |
 | [`docs/DEUDA-TECNICA.md`](docs/DEUDA-TECNICA.md) | Lo que queda pendiente a propósito, con el motivo |
-| [`deploy/README.md`](deploy/README.md) | Compose por nodo, local y producción |
-| [`docs/PRUEBAS-DE-CARGA.md`](docs/PRUEBAS-DE-CARGA.md) | Escenarios de k6, resultados, cuellos de botella y acciones tomadas |
-| `org-docs/docs/architecture/decisions/` | ADRs generales (microservicios, stack, bases, outbox, gateway, WebSockets, voz, sagas, clientes) |
-
-Cada servicio tiene además sus propios ADRs en su carpeta `docs/`.
+| [`docs/PRUEBAS-DE-CARGA.md`](docs/PRUEBAS-DE-CARGA.md) | Escenarios de k6, resultados y cuellos de botella |
+| [`docs/GUIA-DOCUMENTACION.md`](docs/GUIA-DOCUMENTACION.md) | Cómo se documenta cada repo (plantillas de README y ADR) |
+| [`docs/CONSIGNA.md`](docs/CONSIGNA.md) | Enunciado del trabajo práctico |
