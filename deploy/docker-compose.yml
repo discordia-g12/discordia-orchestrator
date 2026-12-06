@@ -501,6 +501,9 @@ services:
       - RABBITMQ_URL=amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@${INFRA_HOST:-host.docker.internal}:5672/
       - RABBITMQ_EXCHANGE=server.events
       - SERVER_ROLES_URL=http://${EDGE_HOST:-host.docker.internal}:8002
+      # Expedientes del backoffice (/api/v1/admin/cases): la cuenta sale de /internal/users/{id}/account de Auth
+      # (nodo edge, por IP; regla de SG edge-tcp-8001-realtime)
+      - AUTH_SERVICE_URL=http://${EDGE_HOST:-host.docker.internal}:8001
       # Push (ADR-008 de Notification). Sin las tres VAPID, el push web queda apagado; Expo anda sin token.
       - EXPO_ACCESS_TOKEN=${EXPO_ACCESS_TOKEN:-}
       - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
