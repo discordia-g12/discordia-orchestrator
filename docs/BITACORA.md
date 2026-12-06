@@ -2,7 +2,7 @@
 
 > Historias de la consigna con su estado y puntos, lo que se entregó en cada checkpoint y la evolución
 > semanal del backlog. Se arma con los issues de los diez repos de `discordia-g12`, los PRs mergeados y los
-> commits. Estado contra `develop` de cada repo. Última actualización: 05/12/2026.
+> commits. Estado contra `develop` de cada repo. Última actualización: 06/12/2026.
 
 ## Cómo se lee
 
@@ -20,37 +20,37 @@
 | | Historias | Posibles | Completados | Parciales | Pendientes |
 |---|---:|---:|---:|---:|---:|
 | **Obligatorias** | 32 / 32 | 104 | **104** | 0 | 0 |
-| **Optativas** | 43 / 49 | 229 | **196** | 5 (1 historia) | 28 (5 historias) |
-| **Total** | 75 / 81 | 333 | **300** | 5 | 28 |
+| **Optativas** | 47 / 49 | 229 | **222** | 5 (1 historia) | 2 (1 historia) |
+| **Total** | 79 / 81 | 333 | **326** | 5 | 2 |
 
 Mínimo de la cátedra para 6 integrantes: 104 puntos obligatorios + **112 optativos** = 216. Las obligatorias
-están completas y las optativas completadas son **196** (84 por encima del mínimo, 85.6 % del pool de 229).
-Las 5 optativas pendientes son [Op#34], [Op#62], [Op#76], [Op#77] y [Op#81], y la parcial es
+están completas y las optativas completadas son **222** (110 por encima del mínimo, 96.9 % del pool de 229).
+La optativa pendiente es [Op#34], y la parcial es
 [Op#74] (falta el aviso de incidentes en mobile).
 
 ## 2. Gráficos de completitud
 
 ```mermaid
 pie showData title Puntos de la consigna, 333 en total
-    "Completados" : 300
+    "Completados" : 326
     "Parciales" : 5
-    "Pendientes" : 28
+    "Pendientes" : 2
 ```
 
 ```mermaid
 pie showData title Puntos optativos, 229 en total
-    "Completados" : 196
+    "Completados" : 222
     "Parciales" : 5
-    "Pendientes" : 28
+    "Pendientes" : 2
 ```
 
 ```mermaid
 xychart-beta
     title "Puntos completados acumulados por checkpoint"
-    x-axis ["CP0 08/09", "CP1 29/09", "CP2 27/10", "CP3 17/11", "Final 05/12"]
+    x-axis ["CP0 08/09", "CP1 29/09", "CP2 27/10", "CP3 17/11", "Final 06/12"]
     y-axis "Puntos" 0 --> 340
-    bar [0, 72, 122, 244, 300]
-    line [0, 72, 122, 244, 300]
+    bar [0, 72, 122, 244, 326]
+    line [0, 72, 122, 244, 326]
 ```
 
 | Al cierre de | Obligatorias | Optativas | Total |
@@ -59,7 +59,7 @@ xychart-beta
 | CP1 (29/09) | 65 | 7 | 72 |
 | CP2 (27/10) | 92 | 30 | 122 |
 | CP3 (17/11) | 104 | 140 | 244 |
-| Hoy (05/12) | 104 | 196 | 300 |
+| Hoy (06/12) | 104 | 222 | 326 |
 
 ## 3. Por checkpoint
 
@@ -200,12 +200,12 @@ sumaron adjuntos [Op#47] y llamada privada [Op#50]. Quedó
 parcial [Op#74] (sin aviso en mobile); está en el cierre de CP3 porque la web y el backoffice ya funcionaban,
 pero no suma puntos.
 
-### Entrega final: 18/11 – 05/12/2026 (hasta hoy)
+### Entrega final: 18/11 – 06/12/2026 (hasta hoy)
 
-**Puntos que suman las historias de este tramo:** 56 (0 obligatorias y 56 optativas, 11 historias). Acumulado: **300**.
+**Puntos que suman las historias de este tramo:** 82 (0 obligatorias y 82 optativas, 15 historias). Acumulado: **326**.
 
 **Historias completadas**
-- Optativas: [Op#37] Estado de actividad (5), [Op#39] Administrar configuración del servidor (3), [Op#63] Filtro automático de palabras prohibidas (3), [Op#64] Silenciar notificaciones de un canal o servidor (3), [Op#65] Configurar preferencias de notificación (3), [Op#66] Notificaciones push (5), [Op#67] Centro de notificaciones con historial (5), [Op#75] Gestionar emojis personalizados del servidor (5), [Op#78] Comprar puntos (8), [Op#79] Usar puntos para boostear un servidor (13), [Op#80] Ver beneficios de servidor boosteado (3).
+- Optativas: [Op#37] Estado de actividad (5), [Op#39] Administrar configuración del servidor (3), [Op#63] Filtro automático de palabras prohibidas (3), [Op#64] Silenciar notificaciones de un canal o servidor (3), [Op#65] Configurar preferencias de notificación (3), [Op#66] Notificaciones push (5), [Op#67] Centro de notificaciones con historial (5), [Op#75] Gestionar emojis personalizados del servidor (5), [Op#78] Comprar puntos (8), [Op#79] Usar puntos para boostear un servidor (13), [Op#80] Ver beneficios de servidor boosteado (3), [Op#62] Reportar mensaje o usuario (5), [Op#81] Ver expediente de investigación de usuario o servidor (5), [Op#76] Suscribirse a Plan Premium (13), [Op#77] Cancelar suscripción Premium (3).
 
 **Entregado:**
 - **Notificaciones** [Op#64 a #67]: Chat publica `chat.message.created` para DMs y mensajes de servidor,
@@ -221,6 +221,16 @@ pero no suma puntos.
 - **Moderación y personalización del servidor:** filtro de palabras prohibidas [Op#63] y emojis
   personalizados [Op#75] con su gestión, uso en mensajes y en reacciones.
 - **Presencia** [Op#37]: estado elegido y ausencia automática, en vivo.
+- **Plan Premium** [Op#76, #77] (06/12): suscripción mensual o anual, cancelación que mantiene los beneficios
+  hasta la fecha paga y renovación automática (si el cobro falla, Premium vence al fin del período). El alta y
+  cada renovación son pagos de la saga unificada de Payments, que guarda un token de la tarjeta y no la tarjeta.
+  Beneficios: adjuntos de 50 MB (Chat), emojis animados y de cualquier servidor del que sea miembro
+  (Server-Roles, por los eventos `premium.activated` y `premium.renewed`) e insignia en el perfil (web y mobile).
+- **Reportes y expedientes** [Op#62, #81] (06/12): los miembros reportan un mensaje o a otro miembro, los
+  moderadores reciben el aviso y revisan la cola en los ajustes del servidor (web y mobile). El staff consulta
+  desde el backoffice el expediente de un usuario o de un servidor, que junta cuenta, servidores, actividad,
+  moderación y reportes, con acceso directo de un reporte al expediente de lo reportado. Un moderador reportado
+  no ve ni revisa los reportes sobre él, y hay un tope de 10 reportes cada 10 minutos por persona y servidor.
 - Fuera del catálogo de la consigna, y sin puntos: mensajes fijados
   ([ADR-005](https://github.com/discordia-g12/Chat-Engine-Service/blob/develop/docs/ADR-005-mensajes-fijados.md)),
   hilos
@@ -243,15 +253,21 @@ pero no suma puntos.
 **Decisiones:** notificaciones in-app entre Chat y Notification ([ADR 0017](adr/0017-notificaciones-in-app.md));
 presencia ([ADR-006](https://github.com/discordia-g12/Chat-Engine-Service/blob/develop/docs/ADR-006-presencia.md) de Chat); compra de puntos como saga
 ([ADR-009](https://github.com/discordia-g12/Payments-Monetization-Service/blob/develop/docs/ADR-009-saga-de-compra-de-puntos.md)
-de Payments, consistencia pedida por la consigna).
+de Payments, consistencia pedida por la consigna); expedientes armados en Notification con las fuentes de cada
+servicio ([ADR-009](https://github.com/discordia-g12/Notification-Audit-Metrics-Service/blob/develop/docs/ADR-009-expedientes-de-investigacion.md));
+Premium con `premium_until` en los eventos, para que cada servicio lo venza solo
+([ADR-011](https://github.com/discordia-g12/Payments-Monetization-Service/blob/develop/docs/ADR-011-plan-premium.md)
+de Payments); y reportes en Notification con aviso a los moderadores
+([ADR-010](https://github.com/discordia-g12/Notification-Audit-Metrics-Service/blob/develop/docs/ADR-010-reportes.md)).
 
 **Pendiente para el 08/12:**
-- Optativas sin hacer: [Op#34] (PIN), [Op#62] (reportes), [Op#76] y [Op#77] (Premium; los issues Payments #23 y #24
-  siguen abiertos) y [Op#81] (expedientes; Auth-User #56).
+- Optativa sin hacer: [Op#34] (PIN).
 - [Op#74]: aviso de incidentes en mobile (issue observabilidad #12).
-- Abiertos menores: pasarela con Mercado Pago (Payments #39), cambiar la contraseña desde ajustes (Auth-User
-  #54), banner del perfil (Auth-User #55), quitar filtros (WebApp #130) y validar el tipo real de los PNG
-  (Chat #89).
+- Abiertos menores: pasarela con Mercado Pago (Payments #39; hoy es simulada, ADR-004 de Payments) y cambiar
+  la contraseña desde ajustes (Auth-User #54).
+- Resueltos el 06/12, falta cerrar sus issues: el tipo real de los archivos se valida por su firma (Chat PR #92 y
+  WebApp PR #134, issue Chat #89), y el banner del perfil y los filtros del servidor se sacaron de la interfaz
+  porque no están en la consigna (WebApp PR #135, issues Auth-User #55 y WebApp #130).
 - Issues que quedaron abiertos aunque el trabajo está hecho: Server-Roles #18 (permisos por canal),
   orquestador #3 (CI/CD) y #13 y Server-Roles #62 (tres EC2).
 
@@ -296,7 +312,7 @@ Puntos y número según la consigna. CP es el checkpoint en el que se completó.
 | 31 | O | Ver listado de usuarios con filtros | 2 | ✅ | CP3 | Auth-User PR #44, Gateway PR #26, WebApp PR #76 (`users.list` en `ready`) |
 | 32 | O | Ver listado de servidores de la plataforma | 2 | ✅ | CP3 | Server-Roles PR #98 (`GET /api/v1/admin/servers`), Gateway PR #29, WebApp PR #84 (`servers.list` en `ready`) |
 
-### Optativas (196 / 229 pts)
+### Optativas (222 / 229 pts)
 
 | # | Tipo | Historia | Pts | Estado | CP | PRs y notas |
 |-:|:-:|---|-:|:-:|:-:|---|
@@ -329,7 +345,7 @@ Puntos y número según la consigna. CP es el checkpoint en el que se completó.
 | 59 | Op | Expulsar miembro del servidor | 3 | ✅ | CP2 | Server-Roles `DELETE /members/{id}`, Voice #24, WebApp #42 |
 | 60 | Op | Silenciar temporalmente a un miembro | 5 | ✅ | CP2 | Server-Roles `/mutes`, chequeo en Chat (#17, #19) y Voice, WebApp #42 |
 | 61 | Op | Ver registro de auditoría de moderación | 3 | ✅ | CP3 | Server-Roles PR #97 (`VIEW_AUDIT_LOG` bit 23 y outbox enriquecido), Chat (`message.deleted_by_moderator`), Notification PR #26 (`ADR-004`), Gateway PR #28 y WebApp PR #82 (visor con filtro y diff en web y mobile) |
-| 62 | Op | Reportar mensaje o usuario | 5 | 🟡 |  | Código del 06/12, falta PR y deploy: `POST/GET /api/v1/servers/{id}/reports` y `PATCH .../reports/{reportId}` en Notification ([ADR-010](../Notification-Audit-Metrics-Service/docs/ADR-010-reportes.md)); CA 1 con aviso `report` a los moderadores (dueño y permisos de moderación, `GET /internal/servers/{id}/moderator-ids` en Server-Roles) y cola en los ajustes del servidor; CA 2 con 409 y un índice único de pendientes. Copia del mensaje desde Chat (`GET /internal/messages/{id}`), ruta `server-reports` en Kong, web (mensaje y perfil), mobile y expediente del backoffice |
+| 62 | Op | Reportar mensaje o usuario | 5 | ✅ | Final | Notification PR #52 (`POST/GET/PATCH /api/v1/servers/{id}/reports`, aviso `report` a los moderadores, un pendiente por persona y contenido; [ADR-010](https://github.com/discordia-g12/Notification-Audit-Metrics-Service/blob/develop/docs/ADR-010-reportes.md)), Server-Roles PR #127 (`/internal/servers/{id}/moderator-ids`), Chat PR #94 (`/internal/messages/{id}`), Gateway PR #39 (ruta `server-reports`) y WebApp PR #138 (reportar desde el mensaje y el perfil, y cola en los ajustes del servidor, en web y mobile) |
 | 63 | Op | Filtro automático de palabras prohibidas | 3 | ✅ | Final | Server-Roles PR #117 (filtro por servidor, issue #115), Chat PR #83 y #85 (bloquea el mensaje) y WebApp PR #125 (administración en web y mobile) |
 | 64 | Op | Silenciar notificaciones de un canal o servidor | 3 | ✅ | Final | Notification (issue #47), Chat y WebApp PR #115 y #121. Silencio por canal o servidor, aplicado antes de crear el aviso. [ADR-007](https://github.com/discordia-g12/Notification-Audit-Metrics-Service/blob/develop/docs/ADR-007-notificaciones-y-preferencias.md) de Notification |
 | 65 | Op | Configurar preferencias de notificación | 3 | ✅ | Final | Notification PR #43 (issue #38; preferencias por motivo), WebApp PR #115 y #121 (preferencias en web, issue Notification #49). [ADR-007](https://github.com/discordia-g12/Notification-Audit-Metrics-Service/blob/develop/docs/ADR-007-notificaciones-y-preferencias.md) de Notification |
@@ -343,12 +359,12 @@ Puntos y número según la consigna. CP es el checkpoint en el que se completó.
 | 73 | Op | Exportar métricas a CSV | 3 | ✅ | CP3 | `GET` de exportación en Notification PR #37 (issue observabilidad #10) y WebApp PR #93 (web y mobile). [ADR-006](https://github.com/discordia-g12/Notification-Audit-Metrics-Service/blob/develop/docs/ADR-006-exportacion-metricas-csv.md) de Notification |
 | 74 | Op | Estado de la plataforma e incidentes | 5 | 🟡 | CP3 | Web hecha: publicación, resolución y sugerencia automática desde `/readyz` en Notification (PR #25, ADR-003), Gateway PR #27, backoffice y banner/modal web (WebApp PR #81). **Falta el aviso en la app mobile** (issue observabilidad #12 abierto): el CA 1 pide que lo vean los usuarios autenticados en la aplicación |
 | 75 | Op | Gestionar emojis personalizados del servidor | 5 | ✅ | Final | Server-Roles PR #118 y #121, y endpoint interno para validar emojis en reacciones (PR #119); Chat PR #86 y #87; WebApp PR #126, #127 y #128 (web y mobile). Issue Payments #25 cerrado el 02/12 |
-| 76 | Op | Suscribirse a Plan Premium | 13 | ⬜ |  | Payments tiene el modelo `subscription` pero no los endpoints (issue Payments #23) |
-| 77 | Op | Cancelar suscripción Premium | 3 | ⬜ |  | Depende de #76 (issue Payments #24) |
+| 76 | Op | Suscribirse a Plan Premium | 13 | ✅ | Final | Payments PR #41 (alta y renovación automática como pagos de la saga unificada, rechazo sin activar y vencimiento si falla la renovación; [ADR-011](https://github.com/discordia-g12/Payments-Monetization-Service/blob/develop/docs/ADR-011-plan-premium.md)), Server-Roles PR #126 (consume `premium.*` y aplica los emojis), Chat PR #93 (adjuntos de 50 MB y emojis) y WebApp PR #137 (suscripción, insignia y emojis Premium en web y mobile) |
+| 77 | Op | Cancelar suscripción Premium | 3 | ✅ | Final | Payments PR #41 (`canceled`: no se renueva y los beneficios siguen hasta la fecha paga) y WebApp PR #137 |
 | 78 | Op | Comprar puntos | 8 | ✅ | Final | Payments PR #31 (compra por saga, [ADR-009](https://github.com/discordia-g12/Payments-Monetization-Service/blob/develop/docs/ADR-009-saga-de-compra-de-puntos.md); billetera: [ADR-002](https://github.com/discordia-g12/Payments-Monetization-Service/blob/develop/docs/ADR-002-billetera-con-saldo-e-historial.md)) y WebApp PR #122. Pasarela simulada ([ADR-004](https://github.com/discordia-g12/Payments-Monetization-Service/blob/develop/docs/ADR-004-pasarela-de-pago-simulada.md)); Mercado Pago sigue abierto (Payments #39) |
 | 79 | Op | Usar puntos para boostear un servidor | 13 | ✅ | Final | Payments PR #32 y #33 (boosts y publicador del outbox), Server-Roles PR #116 (aplica los niveles) y WebApp PR #122. [ADR-005](https://github.com/discordia-g12/Payments-Monetization-Service/blob/develop/docs/ADR-005-reglas-de-puntos-y-boosts.md) de Payments |
 | 80 | Op | Ver beneficios de servidor boosteado | 3 | ✅ | Final | Payments PR #34 (lista los beneficios), Server-Roles PR #116, Chat PR #82 (adjuntos de 25 MB en servidores boosteados) y WebApp PR #122. [ADR-008](https://github.com/discordia-g12/Payments-Monetization-Service/blob/develop/docs/ADR-008-beneficios-aplicados-por-cada-servicio.md) de Payments |
-| 81 | Op | Ver expediente de investigación de usuario o servidor | 5 | 🟡 |  | Código del 06/12, falta PR y deploy: `GET /api/v1/admin/cases/users/{id}` y `/servers/{id}` en Notification ([ADR-009](../Notification-Audit-Metrics-Service/docs/ADR-009-expedientes-de-investigacion.md)), internos nuevos en Auth-User, Server-Roles y Chat, ruta `admin-cases` en Kong y sección del backoffice. Los reportes del expediente salen de [Op#62] |
+| 81 | Op | Ver expediente de investigación de usuario o servidor | 5 | ✅ | Final | Notification PR #52 (`GET /api/v1/admin/cases/users/{id}` y `/servers/{id}`, solo staff; [ADR-009](https://github.com/discordia-g12/Notification-Audit-Metrics-Service/blob/develop/docs/ADR-009-expedientes-de-investigacion.md)), Auth-User PR #62, Server-Roles PR #127 y Chat PR #94 (internos), Gateway PR #39 (ruta `admin-cases`) y WebApp PR #138 (sección del backoffice, con suspender, reactivar y eliminar desde el expediente). Incluye los reportes de [Op#62] |
 
 Notas sobre el checkpoint:
 - [Op#38] está estimada por los commits, porque no tiene issue ni PR propio.
@@ -367,9 +383,9 @@ Notas sobre el checkpoint:
 | Mensajería | 8 / 8 | 35 / 35 |
 | Canal de Voz | 5 / 5 | 34 / 34 |
 | Roles y Permisos | 4 / 4 | 13 / 13 |
-| Moderación | 4 / 5 | 14 / 19 |
+| Moderación | 5 / 5 | 19 / 19 |
 | Notificaciones | 4 / 4 | 16 / 16 |
-| Administración | 2 / 3 | 10 / 15 |
+| Administración | 3 / 3 | 15 / 15 |
 | Métricas | 4 / 5 | 16 / 21 |
-| Monetización | 4 / 6 | 29 / 45 |
+| Monetización | 6 / 6 | 45 / 45 |
 
