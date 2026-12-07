@@ -73,7 +73,7 @@ Solo el perfil `prod` (50 WebSockets + 2 req/s, 5 min), una vez, avisando al equ
 **Pasos**
 
 1. Avisar en el canal del equipo y elegir un horario sin uso.
-2. Abrir Grafana de producción (port forward por SSM, ver `docs/ARQUITECTURA.md` §10) en *Comportamiento* y
+2. Abrir Grafana de producción (port forward por SSM, ver `deploy/README.md`) en *Comportamiento* y
    *Recursos*.
 3. Un `smoke` para confirmar que Cloudflare deja pasar a k6 y que el setup anda contra el RDS:
 

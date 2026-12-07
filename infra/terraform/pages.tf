@@ -70,7 +70,7 @@ resource "cloudflare_record" "app" {
 }
 
 # ---------- Backoffice del staff (apps/backoffice del mismo repo) ----------
-# Otro proyecto de Pages sobre el mismo repo, con su propio dominio (Gateway/docs/ADR-002-Rol-Staff-Backoffice.md):
+# Otro proyecto de Pages sobre el mismo repo, con su propio dominio (Gateway/docs/ADR-002-rol-staff-backoffice.md):
 # no comparte origen con la web. Compila en cada push a la rama de producción, igual que la web.
 
 locals {

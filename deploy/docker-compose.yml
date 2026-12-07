@@ -261,8 +261,7 @@ services:
           memory: 128M
     networks: [edge]
 
-  # Aplica el nivel de boost de cada servidor: consume server.boost_level_changed de payments.events (ADR-001 de
-  # Payments, 2.10). Cola propia y durable, con DLQ. Misma imagen que Server-Roles
+
   server-roles-payments-consumer:
     profiles: ["edge"]
     <<: *cross-node
@@ -399,7 +398,7 @@ services:
       - LIVEKIT_PUBLIC_URL=${LIVEKIT_PUBLIC_URL:-ws://localhost:8000/livekit}
       - CORE_SERVICE_URL=http://${EDGE_HOST:-host.docker.internal}:8002
       # Llamadas privadas: call-access, id canónico y aviso por el inbox contra /internal/* de Chat (mismo
-      # nodo, por nombre). Sin Chat, iniciar o aceptar una llamada responde 503; cortar sigue andando (ADR-04)
+      # nodo, por nombre). Sin Chat, iniciar o aceptar una llamada responde 503; cortar sigue andando (ADR-004)
       - CHAT_SERVICE_URL=http://chat-engine-service:3000
       - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:-}
       # Eventos member.banned / kicked / left (nodo infra): saca al usuario de la llamada
@@ -493,7 +492,7 @@ services:
       - STATUS_TLS_INSECURE=true
       # Métricas globales del backoffice (/api/v1/admin/metrics): pide los conteos a /internal/metrics/* de
       # Chat (mismo nodo, por nombre) y de Server-Roles (nodo edge, por IP). Si alguno no responde, el dato
-      # sale en null con partial: true (ADR-05 de Notification).
+      # sale en null con partial: true (ADR-005 de Notification).
       - CHAT_ENGINE_URL=http://chat-engine-service:3000
       # Avisos en vivo por el inbox de Chat (/internal/inbox/events, mismo secreto que Chat)
       - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:-}
@@ -502,7 +501,10 @@ services:
       - RABBITMQ_URL=amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@${INFRA_HOST:-host.docker.internal}:5672/
       - RABBITMQ_EXCHANGE=server.events
       - SERVER_ROLES_URL=http://${EDGE_HOST:-host.docker.internal}:8002
-      # Push (ADR-08 de Notification). Sin las tres VAPID, el push web queda apagado; Expo anda sin token.
+      # Expedientes del backoffice (/api/v1/admin/cases): la cuenta sale de /internal/users/{id}/account de Auth
+      # (nodo edge, por IP; regla de SG edge-tcp-8001-realtime)
+      - AUTH_SERVICE_URL=http://${EDGE_HOST:-host.docker.internal}:8001
+      # Push (ADR-008 de Notification). Sin las tres VAPID, el push web queda apagado; Expo anda sin token.
       - EXPO_ACCESS_TOKEN=${EXPO_ACCESS_TOKEN:-}
       - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
       - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
@@ -650,6 +652,17 @@ services:
       - DATABASE_URL=postgresql+psycopg2://${DB_USER:-postgres}:${DB_PASSWORD:-dev-postgres}@${DB_HOST:-host.docker.internal}:5432/payments_db
       # Membresía antes de boostear (Server-Roles internal, nodo edge; regla infra → edge:8002 en Terraform)
       - SERVER_ROLES_URL=http://${EDGE_HOST:-host.docker.internal}:8002
+      # Mercado Pago (ADR-012 de Payments). La web ya no pide tarjeta: con `simulated` solo se compra por la API.
+      # Sin MP_ACCESS_TOKEN, comprar responde 503. Sin MP_WEBHOOK_SECRET, todo webhook da 401 (y el pago lo
+      # confirman la consulta de la web y la conciliación)
+      - PAYMENT_GATEWAY=${PAYMENT_GATEWAY:-mercadopago}
+      - MP_ACCESS_TOKEN=${MP_ACCESS_TOKEN:-}
+      - MP_WEBHOOK_SECRET=${MP_WEBHOOK_SECRET:-}
+      - MP_ARS_PER_USD=${MP_ARS_PER_USD:-1000}
+      # notification_url de las preferencias (URL pública de Kong). Vacía: solo llegan los webhooks del panel de MP
+      - PUBLIC_API_URL=${PUBLIC_API_URL:-}
+      # Adonde vuelve el comprador desde MP (/?payment=<id>)
+      - WEB_APP_URL=${WEB_APP_URL:-http://localhost:5173}
     depends_on:
       local-postgres:
         condition: service_healthy
@@ -667,7 +680,7 @@ services:
           memory: 192M
     networks: [infra]
 
-  # Publica el outbox de Payments en el exchange payments.events (ADR-001 de Payments, 2.8). Misma imagen que la
+  # Publica el outbox de Payments en el exchange payments.events (ADR-006 de Payments). Misma imagen que la
   # API, como auth-outbox-worker y server-roles-outbox-worker. RabbitMQ está en el mismo nodo y red: por nombre.
   payments-outbox-worker:
     profiles: ["infra"]

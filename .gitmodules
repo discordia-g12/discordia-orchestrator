@@ -19,9 +19,6 @@
 [submodule "Voice-Signaling-Session-Service"]
 	path = Voice-Signaling-Session-Service
 	url = https://github.com/discordia-g12/Voice-Signaling-Session-Service.git
-[submodule "org-docs"]
-	path = org-docs
-	url = https://github.com/discordia-g12/.github.git
 [submodule "Discordia-WebApp"]
 	path = Discordia-WebApp
 	url = https://github.com/discordia-g12/Discordia-WebApp.git

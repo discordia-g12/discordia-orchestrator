@@ -4,7 +4,7 @@ Requisito no funcional de la consigna: al menos un escenario de carga con usuari
 endpoints críticos, incluida la entrega de mensajes en tiempo real, con resultados, cuellos de botella y
 acciones tomadas. Cómo correrlo: [`loadtest/README.md`](../loadtest/README.md).
 
-> Estado: corrieron en local `smoke` (3/12/2026), `load` (3/12 y 4/12) y tres `stress` (4/12: sin cambios, con el pool más grande y con el cache de `/access`). Falta `prod`. Las secciones
+> Estado: corrieron en local `smoke` (3/12/2026), `load` (3/12 y 4/12) y tres `stress` (4/12: sin cambios, con el pool más grande y con el cache de `/access`) y en producción `prod` (4/12, con el cache desplegado). Las secciones
 > con _pendiente_ se completan con los números de cada corrida (`loadtest/results/*.json`, no versionados) y
 > capturas de Grafana.
 
@@ -37,7 +37,7 @@ WebSockets abiertos.
 | | Local | Producción |
 |---|---|---|
 | Dónde | Los tres nodos en una máquina (`deploy/docker-compose.yml`, profile `local`) | `api.discordia.lol`: tres EC2, RDS, Atlas, detrás de Cloudflare |
-| Máquina / recursos | MacBook Air (Apple Silicon), Docker Desktop con 10 CPUs. Cada contenedor con los límites del compose, los mismos que en producción: Kong 0.5 CPU / 256 MB y 1 worker, Server-Roles 0.5 CPU (1 proceso de uvicorn), Chat 0.75 CPU, Auth 0.5 CPU, Notification 0.25 CPU | _pendiente_ (tipos de instancia, tier de RDS y Atlas) |
+| Máquina / recursos | MacBook Air (Apple Silicon), Docker Desktop con 10 CPUs. Cada contenedor con los límites del compose, los mismos que en producción: Kong 0.5 CPU / 256 MB y 1 worker, Server-Roles 0.5 CPU (1 proceso de uvicorn), Chat 0.75 CPU, Auth 0.5 CPU, Notification 0.25 CPU | Tres EC2 `t3.micro` (2 vCPU, 1 GB; edge entre 83 y 89 % de memoria durante la corrida), RDS `db.t4g.micro` (Postgres 18, una zona), MongoDB Atlas M0. Mismos límites por contenedor que en local. k6 corre en la MacBook, contra `api.discordia.lol` por Cloudflare |
 | Rate limit de Kong | `GLOBAL_RATE_LIMIT_MINUTE=100000` | 300/min por IP (sin cambios) |
 | Perfiles | `smoke`, `load`, `stress` | `prod` (50 WebSockets + 2 req/s) |
 
@@ -280,9 +280,70 @@ mensaje, sin cambios).
   que la primera corrida, y abrieron todos los WebSockets. Sigue por encima de los 300 ms del umbral.
 - k6 sostuvo más carga (15 728 pedidos, 4521 descartados contra 5860) porque las respuestas son más rápidas.
 
-### Producción — `prod`
+### Producción — `prod` (50 WebSockets + 2 req/s, 5 min) — 4/12/2026 20:26
 
-_pendiente_
+Con el cache de `/access` de Chat ya en producción. Antes, un `smoke` contra producción (20:21) confirmó que
+Cloudflare deja pasar a k6 y que el setup anda contra el RDS.
+
+Umbrales: **pasaron 3 de 7** (errores HTTP, WebSockets abiertos y `GET /users/me`). Errores HTTP 0 % (0 de
+750), 599/599 checks, 50/50 WebSockets abiertos, **ningún 429**, ningún 5xx ni 4xx en Kong.
+
+| Métrica | p50 | p90 | p95 | p99 | Máx |
+|---|---|---|---|---|---|
+| `GET /users/me` (Auth-User) | 175 ms | 226 ms | 236 ms | 394 ms | 586 ms |
+| `GET /servers` (Server-Roles) | 184 ms | 258 ms | **503 ms** | 1.86 s | 2.29 s |
+| `GET messages` (Chat) | 354 ms | 912 ms | **1.33 s** | 2.52 s | 4.08 s |
+| `POST message` (Chat) | 259 ms | 767 ms | **842 ms** | 1.09 s | 1.38 s |
+| Entrega por WebSocket | 544 ms | 1.11 s | **1.31 s** | 1.74 s | 3.25 s |
+| Apertura del WebSocket | 4.53 s | 4.76 s | 4.80 s | 4.96 s | 5.09 s |
+
+Los tiempos de k6 incluyen el viaje MacBook → Cloudflare → edge. Lo que tarda cada servicio detrás de Kong
+(*Latencia del servicio* en Grafana, sin la red):
+
+| Upstream | p50 | p95 (por ruta, últimos 5 min) | Pico |
+|---|---|---|---|
+| `auth-user-service` | ~13 ms | 42–62 ms | 61 ms |
+| `server-core-service` (Server-Roles) | ~13 ms | 91–164 ms | 1.9 s (20:28, arranque) |
+| `chat-engine-rest` | ~19 ms | **648–934 ms** | 3.8 s (20:28, arranque) |
+
+![Kong en producción](img/carga/prod-0412-kong.png)
+
+![latencia del servicio](img/carga/prod-0412-latencia.png)
+
+| Recurso | Máx en la corrida |
+|---|---|
+| CPU por nodo | edge 19.6 %, infra 16.1 %, realtime 13.3 % |
+| CPU respecto del límite | `server-roles-service` 22 %, `chat-engine-service` 17 %, `gateway` 9 % |
+| Memoria por nodo | edge 89 %, infra 80 %, realtime 77 % |
+| Reinicios / OOM kills | 0 / 0 |
+| RabbitMQ | ~10.8 msg/s publicados y entregados, sin cola |
+
+![recursos en producción](img/carga/prod-0412-recursos.png)
+
+- **El rate limit no molesta** (hipótesis #1): ~150 pedidos/min más los 50 upgrades desde una sola IP, sin un
+  429.
+- **Ningún mensaje se perdió.** 2965 enviados; esperados 2965 × 49 = 145 285 entregas, llegaron 144 733
+  (99.6 %). Como en local, la diferencia son los mensajes de los últimos segundos.
+- **No es CPU.** Ningún contenedor pasa el 22 % de su límite ni ningún nodo el 20 %. Chat, que en `stress`
+  local quedaba clavado, acá usa el 17 %: con 50 usuarios no es el cuello de botella.
+- **La red pone ~160 ms a todo.** `GET /users/me` tarda 175 ms de mediana en k6 y ~13 ms detrás de Kong. Por
+  eso `GET /users/me` y `GET /servers` pasan o quedan en el borde del umbral de 500 ms, pensado para local.
+- **Lo lento es lo que toca Atlas.** Chat tiene mediana de 19 ms pero p95 de 650–930 ms en el REST, con la CPU
+  libre. Server-Roles, que usa el RDS, queda en p95 ≤ 164 ms. Lo que distingue a `GET messages`, `POST` y la
+  entrega por WebSocket (que guarda cada mensaje antes de repartirlo) es Atlas M0, un tier compartido
+  (hipótesis #6). La entrega pasa de p50 174 ms con 2 usuarios (`smoke` en producción) a 544 ms con 50.
+  En Atlas, el primario recibe un pico de ~32 operaciones/s durante la corrida (las secundarias no se
+  mueven): la carga es chica. M0 no expone latencia ni el panel de tiempo real, así que no se puede ver
+  cuánto tarda cada operación de su lado.
+
+  ![opcounters de Atlas (hora UTC: la corrida es 23:26–23:32)](img/carga/prod-0412-atlas.webp)
+- **Abrir el WebSocket tarda ~4.5 s**, contra 1.2 s en el `smoke` de producción y 700 ms en local. Las 50
+  conexiones abren a la vez con el cache de `/access` vacío. Coincide con el pico de 20:28 de Chat y
+  Server-Roles. Solo pesa al conectar.
+- Para leer las capturas: la latencia de `chat-engine-ws` en Kong (3.5 s, "1 min") es la duración de la
+  conexión WebSocket, no una demora.
+- **Memoria del nodo edge al 89 %** (1 GB): no viene de la carga (estaba en 83 % antes), pero queda poco margen
+  para sumar contenedores ahí.
 
 ## Cuellos de botella
 
@@ -291,12 +352,12 @@ diseño):
 
 | # | Dónde | Por qué podría serlo | Cómo se ve | Resultado |
 |---|---|---|---|---|
-| 1 | Rate limit de Kong | 300 req/min por IP; detrás de Cloudflare es por IP real, pero en una red compartida (facultad, NAT) muchos usuarios son una IP | 429 en k6 sin subir el límite | No aplica en local (límite subido a 100 000); se ve en `prod` |
+| 1 | Rate limit de Kong | 300 req/min por IP; detrás de Cloudflare es por IP real, pero en una red compartida (facultad, NAT) muchos usuarios son una IP | 429 en k6 sin subir el límite | No aplica en local (límite subido a 100 000). **Descartado en `prod`**: ~150 pedidos/min + 50 upgrades desde una IP, ningún 429. No se midió una red compartida con muchos usuarios |
 | 2 | Kong con 1 worker (`KONG_NGINX_WORKER_PROCESSES=1`) | Toda la API y los WebSockets pasan por un solo proceso de nginx | CPU de `gateway` al 100 % y p95 de todas las rutas subiendo juntas | En `load`, secundario: el 3/12 la latencia propia de Kong llegó a p95 ~1.8 s en algunas rutas, muy por debajo del upstream; el 4/12 no se vio. **Descartado en `stress`**: `GET /users/me` pasa por Kong y queda en p95 149 ms con el resto colapsado |
 | 3 | Identidad canónica (Kong → Auth-User) | `auth0_validator.lua` la resuelve contra Auth-User; está cacheada en memoria de Kong, así que solo debería pesar en el arranque (muchos usuarios nuevos a la vez) | Pico de latencia al principio de la corrida, atado a `auth-service` | **No es cuello de botella**: `GET /users/me` cumple el umbral en las tres corridas, incluida `stress` |
 | 4 | Server-Roles (y el `channelAccessGuard` de Chat que lo consulta) | 0.5 CPU, un proceso de uvicorn y pool de SQLAlchemy por defecto; lo llaman `GET /servers`, cada historial, cada `POST` y cada WebSocket que se abre (`/access`), y cada mensaje por WebSocket o REST para revisar palabras prohibidas y emojis (`/check-message`). Notification solo lo consulta (`/viewers`) cuando el mensaje tiene a quién avisar, y los de k6 no | Conexiones lentas / fallidas con `server-roles-service` cargado | **Parcial**: en la corrida del 3/12, p95 de 0.6–1.3 s en todo lo que pasa por Server-Roles contra 86 ms en lo que no, upstream de Kong hasta 6.2 s y `TimeoutError` de conexión a Postgres. En la del 4/12 (sin cambios de código) p95 ≤ 113 ms y solo el p99 más alto (420–550 ms). Con 50 WebSockets + 10 req/s aguanta. **Confirmado en `stress`**, por CPU (clavado en 0.5 desde ~200 WebSockets / 60 req/s), no por la base. **Mitigado con el cache de `/access` en Chat** (10:18: `GET /servers` p95 433 ms, CPU fuera del límite). Antes: `GET /servers` p95 9.7 s, historial 44 s, `POST` cortado por el timeout de Kong (10 s) |
-| 5 | Chat en un solo proceso Node | Recibe, guarda en Mongo y hace el fan-out a todas las conexiones del canal | `ws_delivery_ms` sube con los VUs y CPU de `chat-engine-service` alta | **Candidato principal** en `load`: la entrega por WebSocket es lo único que falla en las dos corridas (p95 382 ms el 4/12) y no pasa por Server-Roles. **Confirmado en `stress`**: entrega p50 3.7 s / p95 12.6 s con ~174 conexiones por mensaje. **Confirmado como siguiente cuello de botella**: con el cache de `/access`, Chat queda clavado en su límite (0.75 CPU) desde el minuto 4 y lo que solo pasa por él (`GET messages`, `POST`) es lo que sigue fallando |
-| 6 | Atlas / RDS (producción) | Tiers chicos | Latencia de historial y `POST` en prod muy por encima de local | _pendiente_ |
+| 5 | Chat en un solo proceso Node | Recibe, guarda en Mongo y hace el fan-out a todas las conexiones del canal | `ws_delivery_ms` sube con los VUs y CPU de `chat-engine-service` alta | **Candidato principal** en `load`: la entrega por WebSocket es lo único que falla en las dos corridas (p95 382 ms el 4/12) y no pasa por Server-Roles. **Confirmado en `stress`**: entrega p50 3.7 s / p95 12.6 s con ~174 conexiones por mensaje. **Confirmado como siguiente cuello de botella**: con el cache de `/access`, Chat queda clavado en su límite (0.75 CPU) desde el minuto 4 y lo que solo pasa por él (`GET messages`, `POST`) es lo que sigue fallando. En `prod` (50 usuarios) usa el 17 % de su límite: ahí no es el cuello |
+| 6 | Atlas / RDS (producción) | Tiers chicos | Latencia de historial y `POST` en prod muy por encima de local | **RDS descartado**: Server-Roles p95 ≤ 164 ms detrás de Kong. **Atlas, probable**: en `prod` Chat tiene p95 de 650–930 ms en el REST con la CPU al 17 % de su límite, y la entrega por WebSocket (que guarda en Atlas antes de repartir) sube de p50 174 ms a 544 ms entre 2 y 50 usuarios. En Atlas, ~32 operaciones/s en el primario durante la corrida: no es volumen. M0 no expone latencia, así que queda **probable por descarte, sin confirmar**. Para confirmarlo: medir el tiempo de las consultas a Mongo dentro de Chat o probar con un tier dedicado (M10) |
 
 ## Acciones tomadas
 
@@ -304,7 +365,7 @@ diseño):
 |---|---|---|---|
 | Rate limit global sin forma de ajustarlo para pruebas | `GLOBAL_RATE_LIMIT_MINUTE` en el Gateway (default 300, producción sin cambios) | k6 recibe 429 al pasar 300 req/min | `load` y `stress` sin ningún 429 |
 | Pool de conexiones de Server-Roles agotado (#4) | `pool_size` 5 → 15 y `max_overflow` 10 → 5, configurables con `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` (Server-Roles). El máximo sube de 15 a 20 conexiones, no más, porque el RDS `db.t4g.micro` admite ~80 entre todos los servicios; lo que cambia es que 15 quedan abiertas en vez de abrir y cerrar conexiones en cada pico | `stress` 4/12 09:23: 36 `QueuePool limit of size 5 overflow 10 reached` y 56 timeouts al abrir conexiones nuevas a Postgres; `GET /servers` p95 9.7 s, historial 44 s, 7.35 % de errores | `stress` 4/12 09:42: no mejora. 8016 `QueuePool limit` y 2672 `500`; `GET /servers` p95 30.6 s; 14.81 % de errores. Server-Roles clavado en su límite de CPU: el pool era el síntoma (ver la repetición en `stress`). **Revertido** |
-| Server-Roles sin CPU (#4): Chat le pregunta `/access` en cada historial, `POST`, edición, reacción, pin, búsqueda y apertura de WebSocket | Cache de `/access` en Chat (ADR-08 de Chat-Engine-Service): en memoria por usuario y canal, 30 s o hasta que vence el mute, y se vacía con cualquier evento de permisos. Pedidos simultáneos comparten una consulta. Cubre ~30 % de las llamadas a Server-Roles en `stress` (el resto es `/check-message`, uno por mensaje, y `GET /servers`) | `stress` 4/12 09:23 (pool por defecto): `GET /servers` p95 9.7 s, historial 44 s, `POST` 10 s, apertura de WebSocket p95 25 s, 7.35 % de errores | `stress` 4/12 10:18: `GET /servers` p95 433 ms (cumple), apertura de WebSocket 100 % (965/965), entrega p95 1.73 s, errores 5.01 %; 403 llamadas a `/access` en toda la corrida (~96 % menos) y Server-Roles fuera de su límite de CPU. El cuello de botella pasa a Chat (#5) |
+| Server-Roles sin CPU (#4): Chat le pregunta `/access` en cada historial, `POST`, edición, reacción, pin, búsqueda y apertura de WebSocket | Cache de `/access` en Chat (ADR-008 de Chat-Engine-Service): en memoria por usuario y canal, 30 s o hasta que vence el mute, y se vacía con cualquier evento de permisos. Pedidos simultáneos comparten una consulta. Cubre ~30 % de las llamadas a Server-Roles en `stress` (el resto es `/check-message`, uno por mensaje, y `GET /servers`) | `stress` 4/12 09:23 (pool por defecto): `GET /servers` p95 9.7 s, historial 44 s, `POST` 10 s, apertura de WebSocket p95 25 s, 7.35 % de errores | `stress` 4/12 10:18: `GET /servers` p95 433 ms (cumple), apertura de WebSocket 100 % (965/965), entrega p95 1.73 s, errores 5.01 %; 403 llamadas a `/access` en toda la corrida (~96 % menos) y Server-Roles fuera de su límite de CPU. El cuello de botella pasa a Chat (#5) |
 
 Cada acción sobre un servicio va en su repo; si es una decisión de arquitectura (por ejemplo, cachear permisos
 en Chat), con su ADR.
