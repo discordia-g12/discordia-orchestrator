@@ -395,6 +395,8 @@ búsqueda, fijados, presencia, hilos, caché de acceso).
 | Auth, Server-Roles, Notification, Payments | RDS | Postgres con TLS | `DB_HOST:5432` (endpoint del RDS, por la VPC) |
 | Chat | MongoDB Atlas | TLS | internet (allowlist: Elastic IP de realtime) |
 | Auth | Auth0 | HTTPS | internet |
+| Payments | API de Mercado Pago | HTTPS saliente (timeout 10 s) | internet — crea preferencias y suscripciones, consulta pagos y devuelve cobros (ADR-012 de Payments) |
+| Mercado Pago | Kong → Payments `/api/v1/payments/webhooks/mercadopago` | Webhook HTTPS (ruta pública, firma `x-signature`) | internet → `INFRA_HOST:8003` — avisa pagos y cobros de suscripciones; Payments no confía en el cuerpo y le vuelve a pedir el recurso a MP |
 | Auth, Server-Roles | S3 (`PutObject` / `DeleteObject` en su prefijo) | HTTPS con su usuario IAM | internet (sin NAT ni VPC endpoint: sale por la IP pública de edge) |
 | Clientes | S3 (avatares e íconos) | HTTPS (`GET` público) | internet, directo al bucket (no pasa por Kong ni por Cloudflare) |
 
@@ -418,6 +420,20 @@ sequenceDiagram
 
 Los servicios confían en el header `X-User-Id` que agrega Kong: **por eso nadie fuera de Kong puede llegar a
 sus puertos** (Security Groups).
+
+### Pago con Mercado Pago
+
+Comprar puntos o Premium no cobra en el pedido: Payments deja el pago `pending` y responde `202` con la URL de
+Mercado Pago. El comprador paga allá y el pago se confirma por una de tres vías, que terminan en el mismo paso de
+la saga (aplicar el efecto, marcar `completed` y escribir el outbox en una transacción):
+
+1. El **webhook** de MP (ruta pública de Kong, firmada).
+2. La **consulta de la web** al volver (`GET /api/v1/payments/{id}` cada 2 s): si sigue pendiente, Payments le
+   pregunta a MP antes de responder.
+3. La **conciliación** de Payments, cada minuto. Un pago sin cobrar después de una hora queda `failed`.
+
+En las tres, el estado lo dice la API de MP, nunca el cuerpo del webhook. Repetirlas no acredita dos veces. Las
+renovaciones de Premium las cobra MP y llegan como webhook `subscription_authorized_payment`. Decisión: [ADR 0018](adr/0018-pagos-con-mercado-pago.md).
 
 ### Eventos (Outbox + RabbitMQ)
 

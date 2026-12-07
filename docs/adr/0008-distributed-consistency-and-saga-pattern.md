@@ -1,6 +1,7 @@
 # ADR 0008: Consistencia en pagos: saga local, idempotencia y eventos
 
-- **Estado:** Aceptado. Actualizado: lo implementado en Payments difiere del plan original
+- **Estado:** Aceptado. Actualizado: lo implementado en Payments difiere del plan original. Con Mercado Pago el
+  cobro se confirma después del pedido ([ADR 0018](0018-pagos-con-mercado-pago.md))
 - **Fecha:** 06/09/2026
 
 ## Contexto

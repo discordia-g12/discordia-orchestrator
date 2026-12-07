@@ -261,6 +261,40 @@ el resto anda igual. Sale a `exp.host` y a los servicios de push del navegador p
 deja todo el egress, no hay regla nueva. Cambiar el par VAPID invalida las suscripciones web: cada usuario
 tiene que volver a activar el push.
 
+**Mercado Pago (ADR-012 de Payments):** puntos se pagan con Checkout Pro y Premium es una suscripción de MP. El
+cobro es asincrónico: la web redirige a MP y el pago se confirma por webhook, por la consulta de la web al volver
+(`GET /api/v1/payments/{id}`) o por la conciliación (cada minuto). Se usan **usuarios de prueba** de MP: no se
+mueve dinero real. Variables del `nodes.env` de infra (a mano, como los demás secretos):
+
+| Variable | Valor |
+|---|---|
+| `PAYMENT_GATEWAY` | `mercadopago` (default del compose). `simulated` vuelve a las tarjetas 4242 (la web ya no las pide) |
+| `MP_ACCESS_TOKEN` | Access Token de producción (`APP_USR-...`) de la app creada **con el vendedor de prueba** |
+| `MP_WEBHOOK_SECRET` | Clave secreta de *Webhooks* del panel de esa app. Sin ella, todo webhook da 401 |
+| `PUBLIC_API_URL` | `https://api.discordia.lol` (arma la `notification_url`). Vacía: solo llegan los webhooks del panel |
+| `WEB_APP_URL` | `https://app.discordia.lol` (adonde vuelve el comprador: `/?payment=<id>`) |
+| `MP_ARS_PER_USD` | Cotización fija para cobrar en ARS el catálogo en USD (default 1000) |
+
+El webhook entra por Kong sin token: ruta pública `POST /api/v1/payments/webhooks/mercadopago` (sin
+`auth0_validator`, sin headers de identidad, 120/min por IP). Lo protegen la firma `x-signature` y que Payments
+vuelve a pedir el recurso a la API de MP. Payments sale a `api.mercadopago.com` por HTTPS: el egress ya está
+abierto, no hay regla nueva.
+
+Puesta en marcha (una vez):
+
+1. En el [panel de developers](https://www.mercadopago.com.ar/developers/panel), *Cuentas de prueba*: crear
+   un vendedor y un comprador de prueba y cargarle saldo al comprador.
+2. Entrar al panel **con el vendedor de prueba**, crear una aplicación (Checkout Pro + Suscripciones) y copiar
+   su Access Token de producción → `MP_ACCESS_TOKEN`.
+3. En *Webhooks* de esa app: URL `https://api.discordia.lol/api/v1/payments/webhooks/mercadopago`, eventos
+   *Pagos* y *Planes y suscripciones*; copiar la clave secreta → `MP_WEBHOOK_SECRET`.
+4. Cargar las variables en el `nodes.env` de infra y recrear `payments-service` (`deploy-config` o
+   `dcn up -d --no-build payments-service`).
+
+En local hace falta un túnel para que MP llegue a Kong: `cloudflared tunnel --url http://localhost:8000`, y esa
+URL en `PUBLIC_API_URL` (`deploy/.env`) y en el panel de *Webhooks*. Sin túnel, Puntos igual se confirma al
+volver a la web (la consulta le pregunta a MP); Premium también, si se vuelve por la `back_url`.
+
 Notification también llama a Server-Roles (`EDGE_HOST:8002`) para `@everyone`, menciones de rol y el nivel
 `all` (`/internal/servers/{id}/member-ids` y `/internal/servers/{id}/roles/{role}/member-ids`). Usa el
 `SERVER_ROLES_URL` que ya tenía: va a `main` después de Server-Roles con el endpoint de roles; antes, una

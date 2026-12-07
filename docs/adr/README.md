@@ -21,5 +21,6 @@ cuándo escribir uno: [`GUIA-DOCUMENTACION.md`](../GUIA-DOCUMENTACION.md).
 | [0015](0015-llamadas-privadas.md) | Llamadas privadas 1 a 1 | Sala de LiveKit por llamada, autorización en Chat |
 | [0016](0016-minutos-de-actions-y-timeouts-del-ci.md) | Minutos de Actions y timeouts | Límite de tiempo en los jobs del CI |
 | [0017](0017-notificaciones-in-app.md) | Notificaciones in-app | Evento `chat.message.created` y bandeja en Notification |
+| [0018](0018-pagos-con-mercado-pago.md) | Pagos con Mercado Pago | Checkout de MP, confirmación por webhook, consulta y conciliación |
 
 La 0012 (crecimiento de miembros) se movió a [Server-Roles, ADR-003](../../Server-Roles-Core-Service/docs/ADR-003-metricas-de-crecimiento-de-miembros.md) porque solo involucra a ese servicio.
