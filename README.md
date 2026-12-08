@@ -102,7 +102,7 @@ deploy/               compose de los tres nodos, scripts del CD (deploy-service.
 infra/terraform/      infraestructura de AWS y Cloudflare
 livekit/              configuración del servidor de LiveKit
 rabbitmq/             configuración de RabbitMQ
-docs/                 arquitectura, ADRs generales, bitácora, deuda técnica y pruebas de carga
+docs/                 arquitectura, ADRs generales, bitácora y pruebas de carga
 loadtest/             pruebas de carga con k6 (API y entrega de mensajes por WebSocket)
 init-dbs.sql          crea las cuatro bases en el PostgreSQL local
 ```
@@ -115,7 +115,6 @@ init-dbs.sql          crea las cuatro bases en el PostgreSQL local
 | [`docs/adr/`](docs/adr/) | ADRs generales, numerados `NNNN` |
 | [`deploy/README.md`](deploy/README.md) | Nodos, red, compose por nodo, CD y Terraform |
 | [`docs/BITACORA.md`](docs/BITACORA.md) | Puntos, checkpoints y evolución semanal del backlog |
-| [`docs/DEUDA-TECNICA.md`](docs/DEUDA-TECNICA.md) | Lo que queda pendiente a propósito, con el motivo |
 | [`docs/PRUEBAS-DE-CARGA.md`](docs/PRUEBAS-DE-CARGA.md) | Escenarios de k6, resultados y cuellos de botella |
 | [`docs/GUIA-DOCUMENTACION.md`](docs/GUIA-DOCUMENTACION.md) | Cómo se documenta cada repo (plantillas de README y ADR) |
 | [`docs/CONSIGNA.md`](docs/CONSIGNA.md) | Enunciado del trabajo práctico |
